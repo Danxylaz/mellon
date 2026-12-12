@@ -13,7 +13,7 @@
  *     le moteur que si l'on regarde LE MÊME contenu que le salon. Sinon elle affiche
  *     « le salon regarde autre chose » avec un lien pour y aller.
  */
-import { sourceKey, PLATFORM_LABEL } from '../../shared/platforms.ts';
+import { contentIdFromUrl, sourceKey, PLATFORM_LABEL } from '../../shared/platforms.ts';
 import type { RoomChangeCause } from '../../shared/protocol.ts';
 import { MellonClient } from '../../web/src/core/client.ts';
 import type { Player } from '../../web/src/core/player.ts';
@@ -21,12 +21,14 @@ import { SyncEngine } from '../../web/src/core/sync-engine.ts';
 import { adapterFor } from './adapters/index.ts';
 import type { Adapter } from './adapters/base.ts';
 import { ext } from './api.ts';
-import type { Binding, CtlDown, CtlUp } from './messages.ts';
+import type { Binding, CtlDown, CtlUp, UpdateInfo } from './messages.ts';
 import { getNick, onNickChange, setNick } from './nickname.ts';
 import { Overlay, type Notice } from './overlay.ts';
 import { PortSocket } from './port-socket.ts';
 
 const FLAG = '__mellonContent';
+/** Délai avant de suivre le salon sur un nouvel épisode (le lecteur y passe peut-être seul). */
+const FOLLOW_DELAY_MS = 6000;
 const w = window as unknown as Record<string, unknown>;
 // Le script peut être injecté deux fois (manifeste + popup) : une seule instance.
 if (!w[FLAG]) {
@@ -114,6 +116,12 @@ class Session {
   /** Contenu vu au tour précédent (undefined : pas encore observé). Sert à repérer une navigation. */
   private lastCid: string | null | undefined = undefined;
   private pendingCid: string | null | undefined = undefined;
+  /** Contenu du salon au dernier état reçu (pour voir d'où l'on vient quand il change). */
+  private roomKey: string | null = null;
+  /** Le salon vient de changer d'épisode alors qu'on regardait le précédent : on le suivra. */
+  private follow: { key: string; at: number } | null = null;
+  /** Version plus récente annoncée par le serveur (null : à jour, ou « plus tard »). */
+  private newVersion: UpdateInfo | null = null;
   private tabUrl = '';
   private tabTitle = '';
   private autoplayBlocked = false;
@@ -158,6 +166,8 @@ class Session {
     this.offNick = onNickChange((n) => this.client.rename(n.name));
     void getNick().then((n) => { if (n) this.client.rename(n.name); });
     this.client.connect();
+    void (ext.runtime.sendMessage({ t: 'updateInfo', server: binding.server }) as Promise<UpdateInfo | null>)
+      .then((info) => { this.newVersion = info ?? null; this.render(); }, () => {});
   }
 
   /** Appelé chaque seconde : vidéo actuelle et URL de l'onglet. */
@@ -178,15 +188,42 @@ class Session {
     this.pendingCid = cid;
     if (this.lastCid === undefined) this.cid = cid; // première observation : pas d'attente
     this.followNavigation();
+    this.followRoom();
     this.sync();
     this.render();
   }
 
   private onRoom(cause: RoomChangeCause): void {
-    // Nouvelle source choisie : le serveur a remis tout le monde en « chargement ».
-    if (cause === 'source') this.engine.detach(this.cid);
+    const key = sourceKey(this.client.room?.source);
+    if (cause === 'source') {
+      // Nouvelle source choisie : le serveur a remis tout le monde en « chargement ».
+      this.engine.detach(this.cid);
+      // On regardait ce que regardait le salon, et il passe à autre chose (épisode suivant,
+      // épisode choisi par l'hôte) : on le suivra dans quelques secondes, si notre lecteur
+      // n'y est pas passé tout seul d'ici là (lecture automatique de l'épisode suivant).
+      if (key && this.adapter.goTo && this.cid && this.cid === this.roomKey && key !== this.roomKey) {
+        this.follow = { key, at: Date.now() + FOLLOW_DELAY_MS };
+      }
+    }
+    this.roomKey = key;
     this.sync();
     this.render();
+  }
+
+  private followRoom(): void {
+    if (!this.follow || Date.now() < this.follow.at) return;
+    const { key } = this.follow;
+    this.follow = null;
+    const s = this.client.room?.source;
+    if (!s || sourceKey(s) !== key || this.cid === key || s.kind !== this.adapter.kind || this.fatal) return;
+    this.overlay.toast(`Le salon passe à « ${s.title || 'un autre épisode'} » : on y va.`);
+    this.adapter.goTo?.(s);
+  }
+
+  /** Je suis sur la page (série, saison) que le salon a choisie, sans être sur son contenu. */
+  private onRoomPage(key: string | null): boolean {
+    return !!key && !!this.cid && this.cid !== key
+      && (this.cid.startsWith(`${key}:`) || contentIdFromUrl(this.adapter.kind, this.tabUrl) === key);
   }
 
   /**
@@ -203,8 +240,8 @@ class Session {
     const key = sourceKey(room.source);
     if (!this.cid || this.cid === key || !this.client.canControl) return;
     // Le salon a choisi une série (lien Prime collé sur le site) et je lance un épisode
-    // de cette série : on précise la source avec l'épisode.
-    const refines = !!key && this.cid.startsWith(`${key}:`);
+    // depuis cette page : on précise la source avec l'épisode.
+    const refines = this.onRoomPage(key);
     if (navigated || !room.source || refines) {
       const src = this.adapter.source(this.tabUrl, this.tabTitle);
       if (src) this.client.setSource(src);
@@ -277,15 +314,22 @@ class Session {
         notices.push({ text: `⚠ ${off.map((m) => m.name).join(', ')} ne regarde pas la même chose.`, tone: 'warn' });
       }
     }
+    if (this.newVersion && !this.fatal) {
+      const u = this.newVersion;
+      notices.push({ text: `Mellon ${u.latest} est disponible (tu as la ${u.installed}).`, actions: [
+        { label: 'Mettre à jour', primary: true, run: () => window.open(u.page, '_blank', 'noopener') },
+        { label: 'Plus tard', run: () => { this.newVersion = null; this.render(); } }] });
+    }
     this.overlay.render({ room, you: this.client.you, connection: this.client.state, notices, detected: this.describe() });
   }
 
-  /** « Reconnu : prime:… · épisode s1e11 » — pour vérifier d'un coup d'œil ce que voit l'extension. */
+  /** « Reconnu : prime:… » — pour vérifier d'un coup d'œil ce que voit l'extension. */
   private describe(): string {
     if (!this.player) return `${this.adapter.name} · aucune vidéo trouvée`;
     if (!this.cid) return `${this.adapter.name} · contenu non reconnu`;
-    const ep = /:(s\d+e\d+|e\d+)$/.exec(this.cid)?.[1];
-    return `Reconnu : ${this.cid}${this.adapter.kind === 'prime' && !ep ? ' · épisode NON détecté' : ''}`;
+    // Prime : seule la page est connue (ni requête de lecture vue, ni épisode affiché).
+    const pageOnly = this.adapter.kind === 'prime' && this.cid === contentIdFromUrl('prime', this.tabUrl);
+    return `Reconnu : ${this.cid}${pageOnly ? ' · épisode NON détecté' : ''}`;
   }
 
   /** Le salon regarde autre chose que cet onglet. */
@@ -295,20 +339,23 @@ class Session {
     const actions: Notice['actions'] = [];
     let text: string;
     const key = sourceKey(s)!;
-    const series = (id: string) => id.split(':').slice(0, 2).join(':'); // « prime:<série> »
-    if (this.cid && this.cid.startsWith(`${key}:`) && !this.client.canControl) {
+    const series = (id: string) => id.split(':').slice(0, 2).join(':'); // « prime:<page> »
+    if (this.onRoomPage(key) && !this.client.canControl) {
       // Le salon n'a choisi que la série ; c'est l'hôte qui lancera l'épisode.
       return { text: 'Le salon n’a pas encore lancé d’épisode de cette série : attends l’hôte.', tone: 'info' };
     }
-    if (this.cid && series(this.cid) === series(key) && this.cid !== key) {
-      // Même série, autre épisode (Prime : l'URL est la même, seul l'épisode diffère).
+    const goTo = this.adapter.goTo && s.kind === this.adapter.kind ? () => this.adapter.goTo!(s) : null;
+    const sameSeries = !!this.cid && series(this.cid) === series(key); // plan B Prime : <page>:s1e11
+    if (this.player && this.cid && (goTo || sameSeries)) {
+      // Même plateforme, autre épisode : on peut y aller en un clic.
       const mine = this.adapter.source(this.tabUrl, this.tabTitle)?.title;
+      const go: Notice['actions'] = goTo ? [{ label: 'Aller à l’épisode', primary: true, run: goTo }] : [];
       return {
-        text: `Tu n’es pas sur le même épisode. Le salon regarde « ${title} »${mine ? ` ; toi : « ${mine} »` : ''}. Choisis cet épisode dans la liste.`,
+        text: `Tu n’es pas sur le même épisode. Le salon regarde « ${title} »${mine ? ` ; toi : « ${mine} »` : ''}.${goTo ? '' : ' Choisis cet épisode dans la liste.'}`,
         tone: 'warn',
         actions: this.client.canControl && mine
-          ? [{ label: 'Regarder mon épisode à la place', run: () => { const src = this.adapter.source(this.tabUrl, this.tabTitle); if (src) this.client.setSource(src); } }]
-          : [],
+          ? [...go, { label: 'Regarder mon épisode à la place', run: () => { const src = this.adapter.source(this.tabUrl, this.tabTitle); if (src) this.client.setSource(src); } }]
+          : go,
       };
     }
     if (s.kind === 'youtube' || s.kind === 'file') {

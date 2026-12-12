@@ -29,6 +29,11 @@ export interface Adapter {
   contentId(tabUrl: string): string | null;
   /** Source à proposer au salon quand l'hôte change de contenu. */
   source(tabUrl: string, tabTitle: string): MediaSource | null;
+  /**
+   * Facultatif : ouvrir dans cet onglet le contenu `source` du salon (épisode choisi par
+   * l'hôte). Sans cette méthode, l'invité suit le lien « Y aller ».
+   */
+  goTo?(source: MediaSource): void;
 }
 
 /** Implémentation par défaut, à partir des règles d'URL communes (shared/platforms.ts). */

@@ -3,7 +3,7 @@
  * avec des délais raccourcis (attente max 400 ms, grâce 150 ms).
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -265,6 +265,19 @@ describe('plateformes (extension)', () => {
     await host.next((m) => m.t === 'chat' && !m.msg.system);
     assert.equal(host.room.source?.title, 'La Communauté · S1:E1');
     host.close(); guest.close();
+  });
+});
+
+describe('version de l’extension', () => {
+  test('GET /api/extension annonce la version du manifeste construit', async () => {
+    const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8')) as { version: string };
+    const r = await fetch(`${base}/api/extension`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('access-control-allow-origin'), '*');
+    const info = await r.json();
+    assert.equal(info.version, manifest.version);
+    assert.equal(info.page, '/extension');
+    assert.equal((await fetch(`${base}${info.downloads.chrome}`)).status, 200);
   });
 });
 

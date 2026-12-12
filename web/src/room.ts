@@ -15,6 +15,7 @@ import { YouTubePlayer } from './players/youtube.ts';
 import { currentNick, setNick, syncNick } from './nickname.ts';
 import { $, cleanNick, extractRoomCode, hueFor, formatSize, formatTime, h, linkify, randomId, store, toast } from './ui.ts';
 import { parseYouTube } from './youtube-url.ts';
+import { isOutdated, type ExtensionInfo } from '../../shared/version.ts';
 
 const code = extractRoomCode(location.pathname) ?? '';
 const playerBox = $('player');
@@ -238,7 +239,18 @@ function renderPlatform(source: MediaSource): void {
     body.push(h('a', { class: 'btn primary', href: '/extension' }, 'Installer l’extension Mellon'),
       h('p', { class: 'muted' }, 'Une fois installée, recharge cette page.'));
   }
-  playerBox.replaceChildren(h('div', { class: 'player-message platform' }, h('div', {}, ...body)));
+  const box = h('div', {}, ...body);
+  playerBox.replaceChildren(h('div', { class: 'player-message platform' }, box));
+  if (hasExtension) void warnOutdatedExtension(box);
+}
+
+/** L'extension installée est plus ancienne que celle du serveur : on propose la mise à jour. */
+async function warnOutdatedExtension(box: HTMLElement): Promise<void> {
+  const installed = document.documentElement.dataset.mellonExtension;
+  const info = await fetch('/api/extension').then((r) => (r.ok ? r.json() as Promise<ExtensionInfo> : null)).catch(() => null);
+  if (!installed || !info || !isOutdated(installed, info.version) || !box.isConnected) return;
+  box.append(h('p', { class: 'muted' }, `Ton extension Mellon (${installed}) n’est pas à jour (dernière : ${info.version}). `,
+    h('a', { href: '/extension' }, 'Mettre à jour')));
 }
 
 /** Notre place dans le salon a été reprise par l'extension (ou un autre onglet). */
