@@ -1,0 +1,31 @@
+# /etc/caddy/Caddyfile — Mellon derrière Caddy.
+#
+# Certificat : défi ACME DNS-01 via l'API Cloudflare (module caddy-dns/cloudflare).
+# Caddy crée un enregistrement TXT temporaire _acme-challenge dans la zone pour
+# prouver qu'il contrôle le domaine : le port 80 n'a pas besoin d'être joignable.
+# Le jeton est lu dans l'environnement (CF_API_TOKEN), fourni par systemd depuis
+# /etc/caddy/secrets/cloudflare.env (root:caddy, 0640) — jamais dans ce fichier.
+
+mellon.grpbingo.win {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+	}
+
+	encode zstd gzip
+
+	# Node écoute sur 127.0.0.1:3000. Caddy relaie aussi le WebSocket (/ws)
+	# automatiquement : le navigateur parle en wss://, Caddy en ws:// en local.
+	reverse_proxy 127.0.0.1:3000
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/mellon.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}

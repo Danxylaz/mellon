@@ -7,7 +7,7 @@ Site de **watch party** : regarder des vidéos ensemble, avec la lecture synchro
 - **YouTube** et **vidéos hébergées sur le serveur** : tout se passe sur le site, rien à installer. On partage un lien, c'est tout.
 - **Netflix, Prime Video, Crunchyroll, Disney+…** *(étape 4, à venir)* : le serveur ne diffuse **aucune** vidéo protégée et ne contourne aucun DRM. Chacun regarde avec son propre compte dans son navigateur, et une extension synchronise les lecteurs en relayant play/pause/position via le serveur.
 
-État d'avancement : ✅ 1. serveur et salons · ✅ 2. site + YouTube + chat · ⏳ 3. déploiement HTTPS · ⏳ 4. extension · ⏳ 5. adaptateur générique
+État d'avancement : ✅ 1. serveur et salons · ✅ 2. site + YouTube + chat · ✅ 3. déploiement HTTPS · ⏳ 4. extension · ⏳ 5. adaptateur générique
 
 ---
 
@@ -87,6 +87,21 @@ Les navigateurs bloquent la lecture avec le son tant que l'utilisateur n'a pas i
 
 ---
 
-## Déploiement · Extension · Ajouter un adaptateur
+## Déploiement (https://mellon.grpbingo.win)
 
-*Sections ajoutées aux étapes 3, 4 et 5.*
+```
+navigateur ──https/wss──▶ Caddy :443 ──http/ws──▶ Node 127.0.0.1:3000 (service mellon)
+```
+
+- **Caddy** (dépôt officiel + module `caddy-dns/cloudflare`) termine le TLS et relaie tout, WebSocket compris, vers Node. Config : [`deploy/Caddyfile`](deploy/Caddyfile) → `/etc/caddy/Caddyfile`.
+- **Certificat par défi DNS-01** : Caddy prouve qu'il contrôle le domaine en créant un enregistrement TXT via l'API Cloudflare. Aucune dépendance au port 80, et le renouvellement est automatique.
+- **Jeton Cloudflare** : `/etc/caddy/secrets/cloudflare.env` (`CF_API_TOKEN=…`, `root:caddy`, `0640`), injecté par la surcharge systemd `/etc/systemd/system/caddy.service.d/cloudflare.conf`. Il n'est jamais dans le dépôt ni dans le Caddyfile. Permissions nécessaires : *Zone → DNS → Edit* sur la zone.
+- **Binaire Caddy personnalisé** : installé selon la méthode recommandée (`dpkg-divert` + `update-alternatives`), donc `apt upgrade` ne l'écrase pas. Après une mise à jour du paquet, relancer `sudo caddy upgrade` pour reconstruire le binaire avec le module.
+- **Service `mellon`** : [`deploy/mellon.service`](deploy/mellon.service), utilisateur système dédié, code en lecture seule dans `/opt/mellon`, vidéos dans `/srv/mellon/media`, durcissement systemd, `TRUST_PROXY=1`.
+- **Mettre à jour le site** : `./scripts/deploy.sh` (build, installation, redémarrage). Logs : `journalctl -u mellon -f` et `/var/log/caddy/mellon.log`.
+- **Pare-feu de la VM** : règles iptables ACCEPT pour tcp/80, tcp/443 et udp/443 (HTTP/3), insérées *avant* le `REJECT` par défaut d'Oracle et rendues persistantes avec `sudo netfilter-persistent save`.
+- **Pare-feu Oracle** (console : *Networking → Virtual Cloud Networks → ton VCN → Subnet → Security List → Add Ingress Rules*) : source `0.0.0.0/0`, TCP, ports `80` et `443`, plus UDP `443` en option. Deux pare-feux se suivent (Oracle puis iptables) : les deux doivent laisser passer.
+
+## Extension · Ajouter un adaptateur
+
+*Sections ajoutées aux étapes 4 et 5.*

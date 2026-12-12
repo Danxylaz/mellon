@@ -1,0 +1,39 @@
+# /etc/systemd/system/mellon.service
+[Unit]
+Description=Mellon — serveur de watch-party
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mellon
+Group=mellon
+WorkingDirectory=/opt/mellon
+ExecStart=/usr/bin/node --enable-source-maps dist/server/main.js
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+# Caddy remplace X-Forwarded-For par l'IP réelle du client : on peut s'y fier.
+Environment=TRUST_PROXY=1
+Environment=MEDIA_DIR=/srv/mellon/media
+Restart=on-failure
+RestartSec=2
+
+# Durcissement : le service ne peut rien modifier sur la machine.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+CapabilityBoundingSet=
+ReadOnlyPaths=/opt/mellon /srv/mellon
+
+[Install]
+WantedBy=multi-user.target
