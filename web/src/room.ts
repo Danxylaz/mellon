@@ -7,7 +7,8 @@
  */
 import { PLATFORM_LABEL, parsePlatformUrl } from '../../shared/platforms.ts';
 import type { ChatMessage, MediaSource, MemberInfo, MemberStatus, RoomChangeCause, RoomSnapshot } from '../../shared/protocol.ts';
-import { MellonClient } from './core/client.ts';
+import { MellonClient, type SocketLike } from './core/client.ts';
+import { ExtensionSocket, extensionSession, hasExtensionHub, openOnPlatform } from './core/extension.ts';
 import type { Player } from './core/player.ts';
 import { SyncEngine } from './core/sync-engine.ts';
 import { Html5Player } from './players/html5.ts';
@@ -59,17 +60,34 @@ async function main(): Promise<void> {
   if (!res || res.status === 404) return fatal("Ce salon n'existe pas (ou plus). Les salons vides disparaissent au bout de quelques minutes.");
   const info = (await res.json()) as { members: number };
 
-  // Le pseudo est demandé à chaque arrivée. Bonus : ce clic compte comme une
-  // « interaction utilisateur », ce qui autorise le navigateur à lancer la vidéo avec le son.
-  const name = await askName(info.members);
+  // Le pseudo n'est demandé qu'une fois : ensuite on reprend celui enregistré dans ce
+  // navigateur (on peut le changer avec le bouton ✎ à côté de son nom). Sans ce clic, le
+  // navigateur peut refuser de lancer la vidéo avec le son : le bouton « Rejoindre la
+  // lecture » s'affiche alors (voir onAutoplayBlocked).
+  //
+  // Avec l'extension, on reprend la place déjà ouverte dans ce navigateur pour ce salon
+  // (onglet Netflix relié…) : même membre et une seule connexion partagée. Le pseudo est
+  // celui de partout (synchronisé avec l'extension, voir nickname.ts) ; s'il a changé
+  // depuis, la place est renommée une fois connectée.
+  const existing = await extensionSession(code);
+  const saved = cleanNick(currentNick()?.name ?? existing?.name ?? '');
+  const name = saved || await askName(info.members);
   myName = name;
 
-  let clientId = store.get('mellon.clientId', true);
-  if (!clientId) store.set('mellon.clientId', (clientId = randomId()), true);
+  let clientId = existing?.clientId ?? store.get('mellon.clientId', true);
+  if (!clientId) clientId = randomId();
+  store.set('mellon.clientId', clientId, true);
   myClientId = clientId;
+  if (existing?.hostToken && !store.get(`mellon.host.${code}`)) store.set(`mellon.host.${code}`, existing.hostToken);
 
+  // Si l'extension cesse de répondre (rechargée, désactivée), on se connecte seul.
+  let viaExtension = hasExtensionHub();
   client = new MellonClient({
     url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
+    socket: (url) => {
+      if (!viaExtension) return new WebSocket(url) as unknown as SocketLike;
+      return new ExtensionSocket(code, clientId, () => { viaExtension = false; });
+    },
     room: code,
     name,
     clientId,
@@ -211,8 +229,8 @@ async function loadSource(source: MediaSource | null): Promise<void> {
  * Source sur une plateforme : chacun la regarde dans un onglet de la plateforme, avec
  * son compte, et l'extension synchronise. Le bouton demande à l'extension d'ouvrir cet
  * onglet en lui confiant NOTRE place dans le salon (même clientId, même jeton d'hôte) :
- * on reste une seule personne dans la liste, et ce sera l'onglet de la plateforme qui
- * parlera au serveur (cet onglet-ci recevra « replaced » et passera la main).
+ * on reste une seule personne dans la liste. Les deux onglets partagent la même connexion,
+ * tenue par le service worker (voir extension/src/hub.ts) : cette page reste connectée.
  */
 function renderPlatform(source: MediaSource): void {
   const where = source.kind === 'generic' ? (source.title || 'un autre site') : PLATFORM_LABEL[source.kind] ?? source.kind;
@@ -225,14 +243,16 @@ function renderPlatform(source: MediaSource): void {
   if (hasExtension && source.url) {
     body.push(h('button', {
       class: 'btn primary', type: 'button',
-      onclick: () => {
-        window.postMessage({
-          source: 'mellon-site', type: 'open', url: source.url,
-          binding: { room: code, name: myName, clientId: myClientId, hostToken: store.get(`mellon.host.${code}`) ?? undefined },
-        }, location.origin);
-        status.textContent = source.kind === 'generic'
-          ? 'Onglet ouvert. Clique sur l’icône Mellon dans cet onglet, puis « Activer sur cette page ».'
-          : 'Onglet ouvert : lance la lecture, Mellon s’occupe du reste.';
+      onclick: async () => {
+        status.textContent = 'Ouverture…';
+        const r = await openOnPlatform(source.url!, { room: code, name: myName, clientId: myClientId, hostToken: store.get(`mellon.host.${code}`) ?? undefined });
+        status.textContent = !r
+          ? 'L’extension ne répond pas : recharge la page.'
+          : !r.ok
+            ? r.error ?? 'Impossible d’ouvrir l’onglet.'
+            : source.kind === 'generic'
+              ? 'Onglet ouvert. Clique sur l’icône Mellon dans cet onglet, puis « Activer sur cette page ».'
+              : 'Onglet ouvert : lance la lecture, Mellon s’occupe du reste.';
       },
     }, `Ouvrir ${source.kind === 'generic' ? 'la page' : `sur ${where}`} et synchroniser`), status);
   } else if (!hasExtension) {
@@ -292,7 +312,8 @@ function memberItem(m: MemberInfo, amHost: boolean): HTMLLIElement {
   return h('li', { class: `member${m.connected ? '' : ' offline'}` },
     avatar,
     h('span', { class: 'member-main' },
-      h('span', { class: 'member-name' }, m.name, me ? h('span', { class: 'you' }, ' (toi)') : null),
+      h('span', { class: 'member-name' }, m.name, me ? h('span', { class: 'you' }, ' (toi)') : null,
+),
       h('span', { class: 'member-status' }, h('span', { class: `dot ${m.connected ? m.status : 'offline'}` }), statusText)),
     m.isHost ? h('span', { class: 'tag', title: 'Hôte du salon' }, 'hôte') : null,
     me

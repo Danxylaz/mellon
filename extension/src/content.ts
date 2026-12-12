@@ -3,7 +3,8 @@
  *
  * Il réutilise tel quel le cœur du site :
  *   MellonClient (protocole) + SyncEngine (synchronisation) + un Player (l'adaptateur).
- * Seule différence : le WebSocket passe par le service worker (PortSocket).
+ * Seule différence : le WebSocket passe par le service worker (PortSocket), qui partage
+ * la connexion avec la page du salon si elle est ouverte (même place, voir hub.ts).
  *
  * Déroulé :
  *  1. on demande au service worker si cet onglet est relié à un salon ;
@@ -14,17 +15,19 @@
  *     « le salon regarde autre chose » avec un lien pour y aller.
  */
 import { contentIdFromUrl, sourceKey, PLATFORM_LABEL } from '../../shared/platforms.ts';
-import type { RoomChangeCause } from '../../shared/protocol.ts';
+import type { MediaSource, RoomChangeCause } from '../../shared/protocol.ts';
 import { MellonClient } from '../../web/src/core/client.ts';
 import type { Player } from '../../web/src/core/player.ts';
 import { SyncEngine } from '../../web/src/core/sync-engine.ts';
 import { adapterFor } from './adapters/index.ts';
 import type { Adapter } from './adapters/base.ts';
 import { ext } from './api.ts';
-import type { Binding, CtlDown, CtlUp, UpdateInfo } from './messages.ts';
+import { Lobby, type LobbyActions } from './lobby.ts';
+import type { Binding, CtlDown, CtlUp, LobbyState, Request, UpdateInfo } from './messages.ts';
 import { getNick, onNickChange, setNick } from './nickname.ts';
 import { Overlay, type Notice } from './overlay.ts';
 import { PortSocket } from './port-socket.ts';
+import { parseRoom } from './room-link.ts';
 
 const FLAG = '__mellonContent';
 /** Délai avant de suivre le salon sur un nouvel épisode (le lecteur y passe peut-être seul). */
@@ -85,9 +88,66 @@ function start(adapter: Adapter): void {
   }
   connect();
 
+  // ---- pas de salon dans cet onglet : panneau « créer / rejoindre » (lobby.ts)
+  let lobby: Lobby | null = null;
+  let lobbyAsking = false;
+  let lobbyCheckedAt = 0;
+  let noVideoTicks = 0;
+
+  const request = async <T>(m: Request): Promise<T> => {
+    const r = (await ext.runtime.sendMessage(m)) as (T & { error?: string }) | undefined;
+    if (r && typeof r === 'object' && 'error' in r && r.error) throw new Error(r.error);
+    return r as T;
+  };
+  const lobbyActions: LobbyActions = {
+    create: async (name) => { await request({ t: 'create', name }); },
+    join: async (input, name) => {
+      const parsed = parseRoom(input);
+      if (!parsed) throw new Error('Code de salon invalide (6 caractères, ou le lien complet).');
+      await request({ t: 'join', ...parsed, name });
+    },
+    rejoin: async (x) => { await request({ t: 'join', server: x.server, room: x.room, name: x.name }); },
+    collapse: (collapsed) => { void ext.storage.local.set({ lobbyCollapsed: collapsed }).catch(() => {}); },
+  };
+  const closeLobby = () => { lobby?.destroy(); lobby = null; };
+
+  /**
+   * Onglet non relié qui montre une vidéo. Déjà connecté à un salon dans ce navigateur
+   * (sur le site, dans un autre onglet) ? On le rejoint tout seul — sauf si l'on vient
+   * d'en sortir dans cet onglet. Sinon on propose d'en créer un.
+   */
+  async function lobbyTick(video: HTMLVideoElement | null): Promise<void> {
+    // Pas de vidéo pendant quelques secondes (retour au catalogue) : on range le panneau.
+    noVideoTicks = video ? 0 : noVideoTicks + 1;
+    if (noVideoTicks >= 3) return closeLobby();
+    if (!video && !lobby) return;
+    if (lobbyAsking || Date.now() - lobbyCheckedAt < 3000) return;
+    lobbyAsking = true;
+    lobbyCheckedAt = Date.now();
+    try {
+      const st = await request<LobbyState>({ t: 'lobby' });
+      if (binding || dead) return;
+      const live = st.sessions.find((x) => `${x.server}|${x.room}` !== st.left);
+      if (live) {
+        await request({ t: 'join', server: live.server, room: live.room, name: live.name, auto: true });
+        return; // la liaison arrive par le port « ctl »
+      }
+      lobby ??= new Lobby(lobbyActions, st.collapsed);
+      lobby.render({ sessions: st.sessions, name: st.name, title: adapter.source(tabUrl, tabTitle)?.title ?? null });
+    } catch { /* service worker en redémarrage : on réessaiera */ } finally {
+      lobbyAsking = false;
+    }
+  }
+
   setInterval(() => {
-    if (dead || !binding) return;
+    if (dead) return closeLobby();
     if (isTop) { tabUrl = location.href; tabTitle = document.title; }
+    if (!binding) {
+      // Sites génériques : le script n'est là que si on l'a demandé depuis le popup.
+      if (adapter.kind !== 'generic') void lobbyTick(adapter.detectVideo());
+      return;
+    }
+    closeLobby();
     const video = adapter.detectVideo();
     if (!session) {
       if (video && !claiming && ctl) {
@@ -127,13 +187,28 @@ class Session {
   private autoplayBlocked = false;
   private fatal: { message: string; code: string } | null = null;
   private readonly roomUrl: string;
+  /** Relié tout seul : on ne prend pas son arrivée sur une vidéo pour un choix de vidéo. */
+  private readonly auto: boolean;
+  /**
+   * Contenu du salon vers lequel on emmène l'onglet (voir goToRoomContent) : quand quelqu'un
+   * d'autre change la vidéo pendant la session, ou à l'arrivée pour qui ne contrôle pas.
+   */
+  private followKey: string | null = null;
+  private arriving = true;
+  /** Dernière vidéo que CET onglet a donnée au salon (le site, même membre, a le même `you`). */
+  private ownSourceKey: string | null = null;
+  /** Dernier contenu reconnu (non nul), pour ignorer un passage éclair par « rien ». */
+  private lastRealCid: string | null = null;
+  /** Quelqu'un d'autre a été vu dans le salon : plus besoin d'aider à inviter. */
+  private seenOther = false;
   private readonly offNick: () => void;
 
   constructor(binding: Binding, private readonly adapter: Adapter, private readonly onLeave: () => void) {
     this.roomUrl = `${binding.server}/r/${binding.room}`;
+    this.auto = !!binding.auto;
     this.client = new MellonClient({
       url: `${binding.server.replace(/^http/, 'ws')}/ws`,
-      socket: (url) => new PortSocket(url),
+      socket: (url) => new PortSocket(url, binding.room, binding.clientId),
       room: binding.room,
       name: binding.name,
       clientId: binding.clientId,
@@ -142,7 +217,8 @@ class Session {
     });
     // Ordre important : ce gestionnaire passe AVANT celui du moteur (enregistré dans son
     // constructeur), pour débrancher le lecteur avant qu'un nouvel état ne lui soit appliqué.
-    this.client.on('room', (_room, cause) => this.onRoom(cause));
+    this.client.on('welcome', () => { this.arriving = true; });
+    this.client.on('room', (_room, cause, by) => this.onRoom(cause, by));
     this.engine = new SyncEngine(this.client, {
       onAutoplayBlocked: (b) => { this.autoplayBlocked = b; this.render(); },
       onRefused: (msg) => this.overlay.toast(msg),
@@ -188,13 +264,61 @@ class Session {
     this.pendingCid = cid;
     if (this.lastCid === undefined) this.cid = cid; // première observation : pas d'attente
     this.followNavigation();
+    this.goToRoomContent();
     this.followRoom();
     this.sync();
     this.render();
   }
 
-  private onRoom(cause: RoomChangeCause): void {
+  /** Dernière fois qu'on a proposé une source au salon (on attend son retour avant de juger). */
+  private sourceSentAt = 0;
+  private navAskedFor: string | null = null;
+
+  private setSource(src: MediaSource): void {
+    this.sourceSentAt = Date.now();
+    this.ownSourceKey = sourceKey(src);
+    this.client.setSource(src);
+  }
+
+  /**
+   * Le salon regarde autre chose sur CETTE plateforme (l'hôte est passé à l'épisode
+   * suivant, on arrive sur un autre épisode…) : on emmène l'onglet sur la bonne page.
+   * Une fois par contenu (le service worker y veille aussi, par onglet).
+   */
+  private goToRoomContent(): void {
+    const room = this.client.room;
+    const s = room?.source;
+    if (!s?.url || this.fatal || this.client.state !== 'open' || s.kind !== this.adapter.kind) return;
+    // Seulement depuis une page de lecture stable, et pas juste après avoir soi-même
+    // changé la vidéo du salon (le serveur n'a peut-être pas encore répondu).
+    if (!this.cid || this.cid !== this.pendingCid || Date.now() - this.sourceSentAt < 5000) return;
+    const key = sourceKey(s);
+    if (!key || key === this.cid || key !== this.followKey || this.navAskedFor === key) return;
+    // L'adaptateur sait aller lui-même à l'épisode (Prime, voir followRoom) ; sinon même
+    // page pour toute la série, l'épisode se choisit à la main (voir elsewhere()).
+    const series = (id: string) => id.split(':').slice(0, 2).join(':');
+    if (this.adapter.goTo || series(this.cid) === series(key)) return;
+    this.navAskedFor = key;
+    void ext.runtime.sendMessage({ t: 'navigate', url: s.url, key } satisfies Request)
+      .then((r: { ok?: boolean; error?: string } | undefined) => {
+        if (r?.ok) this.overlay.toast('Mellon t’emmène sur la vidéo du salon…');
+        else if (r?.error) this.overlay.toast('Mellon n’a pas pu t’emmener sur la vidéo du salon : utilise « Y aller ».');
+      })
+      .catch(() => {});
+  }
+
+  private onRoom(cause: RoomChangeCause, by: string | null): void {
     const key = sourceKey(this.client.room?.source);
+    if (this.arriving) {
+      this.arriving = false;
+      // Qui ne contrôle pas la lecture suit le salon dès l'arrivée ; l'hôte (qui a pu
+      // recharger sa page sur l'épisode suivant) n'est jamais ramené en arrière.
+      if (!this.client.canControl) this.followKey = key;
+    }
+    // Une vidéo choisie ailleurs (un autre membre, ou la page du site, qui est le même membre
+    // que cet onglet) : on la suit. Seul l'écho de notre propre choix est ignoré.
+    const own = by === this.client.you && key === this.ownSourceKey;
+    if (cause === 'source' && !own) this.followKey = key;
     if (cause === 'source') {
       // Nouvelle source choisie : le serveur a remis tout le monde en « chargement ».
       this.engine.detach(this.cid);
@@ -234,17 +358,31 @@ class Session {
    */
   private followNavigation(): void {
     const room = this.client.room;
-    if (!room || this.fatal || this.cid === this.lastCid) return;
-    const navigated = this.lastCid !== undefined;
+    // Hors connexion, la source envoyée serait perdue : on attend d'être reconnecté.
+    if (!room || this.fatal || this.client.state !== 'open' || this.cid === this.lastCid) return;
+    // Un onglet relié tout seul qui passe du catalogue à une vidéo n'impose pas ce choix
+    // au salon (on n'a peut-être pas voulu regarder ça ensemble) : bouton « Regarder ceci ».
+    // Retour éclair sur la même vidéo après un instant sans rien (lecteur qui se recharge) :
+    // ce n'est pas une navigation.
+    const prev = this.lastCid;
+    const prevReal = this.lastRealCid;
+    const navigated = prev !== undefined && !(this.auto && prev === null) && !(prev === null && this.cid === this.lastRealCid);
     this.lastCid = this.cid;
+    if (this.cid) this.lastRealCid = this.cid;
     const key = sourceKey(room.source);
     if (!this.cid || this.cid === key || !this.client.canControl) return;
+    // Prime : l'épisode n'est momentanément plus reconnu et l'on ne voit que la page (la
+    // série) de la vidéo du salon. Ce n'est pas un choix de vidéo.
+    const pageOnly = this.adapter.kind === 'prime' && this.cid === contentIdFromUrl('prime', this.tabUrl);
+    if (key?.startsWith(`${this.cid}:`) || (pageOnly && prevReal === key)) return;
     // Le salon a choisi une série (lien Prime collé sur le site) et je lance un épisode
     // depuis cette page : on précise la source avec l'épisode.
     const refines = this.onRoomPage(key);
-    if (navigated || !room.source || refines) {
+    // Salon sans vidéo : la première venue devient la sienne, sauf dans un onglet relié
+    // tout seul (bouton « Regarder ceci » à la place, voir render()).
+    if (navigated || (!room.source && !this.auto) || refines) {
       const src = this.adapter.source(this.tabUrl, this.tabTitle);
-      if (src) this.client.setSource(src);
+      if (src) this.setSource(src);
     }
   }
 
@@ -290,7 +428,11 @@ class Session {
         notices.push({ text: 'Le navigateur a bloqué la lecture automatique.', actions: [
           { label: 'Rejoindre la lecture', primary: true, run: () => this.engine.userResume() }] });
       }
-      if (!room.source) {
+      const mine = !room.source && this.auto && this.cid && this.client.canControl ? this.adapter.source(this.tabUrl, this.tabTitle) : null;
+      if (mine) {
+        notices.push({ text: 'Le salon n’a pas encore de vidéo.', actions: [
+          { label: 'Regarder ceci ensemble', primary: true, run: () => this.setSource(mine) }] });
+      } else if (!room.source) {
         notices.push({ text: this.client.canControl
           ? 'Lance une vidéo : elle deviendra celle du salon.'
           : 'L’hôte n’a pas encore choisi quoi regarder.' });
@@ -308,6 +450,15 @@ class Session {
           text: `En attente de ${names.join(', ')} — reprise dans ${left} s.`,
           actions: this.client.canControl ? [{ label: 'Continuer sans attendre', run: () => this.client.forceResume() }] : [],
         });
+      }
+      // Salon tout neuf (personne d'autre n'est encore venu) : on aide à inviter du monde.
+      if (room.members.some((m) => m.connected && m.id !== this.client.you)) this.seenOther = true;
+      if (!this.seenOther && room.members.filter((m) => m.connected).length === 1) {
+        notices.push({ text: 'Tu es seul dans le salon. Envoie le lien à tes amis :', actions: [
+          { label: 'Copier le lien d’invitation', primary: true, run: () => {
+            void navigator.clipboard.writeText(this.roomUrl)
+              .then(() => this.overlay.toast('Lien copié !'), () => this.overlay.toast(this.roomUrl));
+          } }] });
       }
       const off = room.members.filter((m) => m.connected && m.id !== this.client.you && m.contentId && key && m.contentId !== key);
       if (off.length && key === this.cid) {
@@ -354,7 +505,7 @@ class Session {
         text: `Tu n’es pas sur le même épisode. Le salon regarde « ${title} »${mine ? ` ; toi : « ${mine} »` : ''}.${goTo ? '' : ' Choisis cet épisode dans la liste.'}`,
         tone: 'warn',
         actions: this.client.canControl && mine
-          ? [...go, { label: 'Regarder mon épisode à la place', run: () => { const src = this.adapter.source(this.tabUrl, this.tabTitle); if (src) this.client.setSource(src); } }]
+          ? [...go, { label: 'Regarder mon épisode à la place', run: () => { const src = this.adapter.source(this.tabUrl, this.tabTitle); if (src) this.setSource(src); } }]
           : go,
       };
     }
@@ -370,7 +521,7 @@ class Session {
     }
     // Celui qui contrôle peut aussi imposer ce qu'il regarde.
     const mine = this.cid ? this.adapter.source(this.tabUrl, this.tabTitle) : null;
-    if (mine && this.client.canControl) actions.push({ label: 'Regarder ceci à la place', run: () => this.client.setSource(mine) });
+    if (mine && this.client.canControl) actions.push({ label: 'Regarder ceci à la place', run: () => this.setSource(mine) });
     return { text, tone: 'warn', actions };
   }
 

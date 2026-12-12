@@ -27,7 +27,7 @@ Autres commandes :
 | `npm test` | tests du serveur (vrais clients WebSocket contre le vrai serveur) |
 | `npm run typecheck` | vérification des types TypeScript |
 
-**Tester à plusieurs sans déploiement** : ouvre le salon dans deux navigateurs différents (ou une fenêtre normale + une privée). Deux onglets du même navigateur fonctionnent aussi : chaque onglet est un participant distinct.
+**Tester à plusieurs sans déploiement** : ouvre le salon dans deux navigateurs différents (ou une fenêtre normale + une privée). Sans l'extension, deux onglets du même navigateur fonctionnent aussi : chaque onglet est un participant distinct. Avec l'extension, les onglets d'un même navigateur partagent la même place dans le salon (voir « Une connexion partagée »).
 
 **Depuis ton PC, sur le serveur distant** : `ssh -L 3000:localhost:3000 ubuntu@<ip>` puis ouvre http://localhost:3000.
 
@@ -83,7 +83,7 @@ Messages JSON avec un champ `t`. Le client se présente (`hello`), puis envoie d
 
 ### Lecture automatique
 
-Les navigateurs bloquent la lecture avec le son tant que l'utilisateur n'a pas interagi avec la page. Le formulaire de pseudo à l'entrée du salon sert aussi à ça (le clic compte comme interaction). Si la lecture reste bloquée, un bouton « Rejoindre la lecture » apparaît. Un participant bloqué ne met pas les autres en pause.
+Les navigateurs bloquent la lecture avec le son tant que l'utilisateur n'a pas interagi avec la page. Le pseudo n'est demandé qu'à la première visite (il est ensuite retenu par le navigateur, et se change avec le bouton ✎ à côté de son nom) : ce premier clic compte comme interaction. Si la lecture est bloquée, un bouton « Rejoindre la lecture » apparaît. Un participant bloqué ne met pas les autres en pause.
 
 ---
 
@@ -121,22 +121,26 @@ npm run build          # produit dist/extension/chrome, dist/extension/firefox e
 ### Utilisation
 
 1. Sur le site, l'hôte colle le lien de l'épisode (`https://www.netflix.com/watch/…`) dans « Que regarde-t-on ? ».
-2. Chacun clique **« Ouvrir sur Netflix et synchroniser »** : l'extension ouvre l'onglet, déjà relié au salon. L'onglet du site passe la main (« Tu es dans un autre onglet ») : on reste **une seule personne** dans le salon, avec le même rôle d'hôte.
+2. Chacun clique **« Ouvrir sur Netflix et synchroniser »** : l'extension ouvre l'onglet, déjà relié au salon. L'onglet du site reste connecté lui aussi : c'est **la même personne** dans le salon (même place, même rôle d'hôte), avec une seule connexion partagée.
 3. Le panneau Mellon (participants, attente, chat) s'affiche par-dessus la vidéo. Il se replie (›) et suit le plein écran.
-4. Quand l'hôte passe à l'épisode suivant, la source du salon change ; ceux qui sont restés en arrière voient « Le salon regarde… » avec un bouton **Y aller**.
+4. Quand l'hôte passe à l'épisode suivant, la source du salon change, et l'extension **emmène les autres sur le bon épisode** (une fois par épisode ; sur Prime Video, où l'URL ne donne que la série, chacun choisit l'épisode dans la liste).
 
-Sans passer par le site : ouvrir la vidéo, cliquer l'icône Mellon, coller le code (ou le lien) du salon. Sur un site sans adaptateur dédié, le popup demande l'accès **à ce site seulement**, puis injecte l'adaptateur générique.
+Sans passer par le site : sur Netflix, Prime Video, Crunchyroll ou Disney+, dès qu'une vidéo s'affiche, le panneau Mellon propose **« Créer un salon »** avec cette vidéo (ou d'en rejoindre un par son code), puis de copier le lien d'invitation. Si l'on est déjà connecté à un salon dans ce navigateur (sur le site ou dans un autre onglet), l'onglet le **rejoint tout seul**. L'icône Mellon (popup) permet aussi de relier un onglet. Sur un site sans adaptateur dédié, le popup demande l'accès **à ce site seulement**, puis injecte l'adaptateur générique.
+
+La **pastille verte** sur l'icône de l'extension indique qu'on est connecté à un salon.
 
 ### Architecture de l'extension
 
 ```
 extension/
   manifest.json            manifeste MV3 commun (le build en dérive la version Firefox)
-  src/background.ts        service worker : liaison onglet ↔ salon, relais WebSocket, arbitrage des cadres
+  src/background.ts        service worker : liaison onglet ↔ salon, connexions partagées, arbitrage des cadres
+  src/hub.ts               une connexion au serveur partagée par tous les onglets d'une même place
   src/content.ts           dans la page : adaptateur + MellonClient + SyncEngine + panneau
   src/port-socket.ts       « WebSocket » qui passe par le service worker
-  src/overlay.ts/.css      panneau (shadow DOM fermé)
-  src/bridge.ts            sur le site Mellon : signale l'extension, relaie « ouvrir sur Netflix »
+  src/overlay.ts/.css      panneau du salon (shadow DOM fermé)
+  src/lobby.ts             panneau d'un onglet sans salon : créer / rejoindre
+  src/bridge.ts            sur le site Mellon : signale l'extension, relaie « ouvrir sur Netflix » et la connexion du site
   src/popup.ts + popup/    popup de l'icône
   src/main-world/netflix.ts  script exécuté DANS la page Netflix (accès à son API interne)
   src/adapters/            un fichier par site
@@ -145,7 +149,8 @@ extension/
 Points clés, et pourquoi :
 
 - **Le même moteur que le site.** `content.ts` réutilise `MellonClient` et `SyncEngine` sans modification : l'extension n'a qu'à fournir un `Player`. Toute l'anti-boucle (règle de contradiction, fenêtres de suppression, détection des sauts) est donc commune et testée une fois.
-- **WebSocket relayé par le service worker.** La page Netflix impose sa CSP, qui peut interdire de se connecter à un autre domaine ; le service worker n'y est pas soumis. `PortSocket` imite un WebSocket au-dessus d'un `runtime.Port`. Si Chrome arrête le service worker, le port se ferme, et le client se reconnecte comme après une coupure réseau (même `clientId`, donc même membre).
+- **WebSocket tenu par le service worker.** La page Netflix impose sa CSP, qui peut interdire de se connecter à un autre domaine ; le service worker n'y est pas soumis. `PortSocket` imite un WebSocket au-dessus d'un `runtime.Port`. Si Chrome arrête le service worker, le port se ferme, et le client se reconnecte comme après une coupure réseau (même `clientId`, donc même membre).
+- **Une connexion partagée.** Le service worker garde **une** connexion par place (serveur + salon + `clientId`), et chaque onglet qui l'occupe y branche un socket virtuel : les onglets des plateformes via `PortSocket`, la page du salon via `bridge.ts` (`web/src/core/extension.ts` ; sans l'extension, le site se connecte seul). Connecté sur le site = connecté dans l'extension, et la page du salon retrouve la place d'un onglet Netflix déjà relié (même pseudo, pas de nouvelle demande). `hub.ts` arbitre ce que plusieurs onglets disent au nom d'un seul membre : un seul `hello` (les suivants reçoivent un `welcome` reconstitué), chaque `pong` revient à l'onglet qui a pingé (horloges justes), le statut envoyé est celui de l'onglet qui a un lecteur, et les `notice` vont à l'onglet qui a agi. Le pseudo choisi sur le site fait foi. Quand plus aucun onglet n'est branché, la connexion se ferme après 5 s (le temps de recharger une page).
 - **Un seul cadre par onglet.** Sur Crunchyroll, la vidéo est dans une iframe d'un autre domaine (`all_frames: true`). Le cadre qui trouve la vidéo demande la session (`claim`) au service worker, qui n'en accorde qu'une par onglet. L'iframe ne voit pas l'URL de la page (l'épisode) : le service worker la lui transmet (`tabs.onUpdated`).
 - **Netflix** plante si l'on modifie `video.currentTime`. `main-world/netflix.ts` est déclaré avec `"world": "MAIN"` : il tourne dans le contexte JavaScript de la page, où vit `window.netflix`, et appelle `videoPlayer.seek(ms)`. Le script de contenu lui parle par `CustomEvent` (détail en JSON, seul format qui passe proprement d'un monde à l'autre, y compris sous Firefox).
 - **Changement d'épisode (applis « SPA »).** L'URL change sans rechargement et la balise `<video>` est remplacée : `content.ts` vérifie chaque seconde l'URL et la vidéo, et rebranche le lecteur. Le lecteur n'est branché sur le moteur **que si l'on regarde le contenu du salon** (même `kind:id`) ; sinon on se déclare « chargement » avec son `contentId`, ce qui affiche l'avertissement chez tout le monde.

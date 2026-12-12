@@ -147,6 +147,9 @@ export class MellonClient {
         this.emit('welcome');
         this.emit('room', msg.room, 'join', null);
         if (this.lastStatus) this.raw({ t: 'status', ...this.lastStatus });
+        // Place partagée avec d'autres onglets (extension) : elle garde son pseudo à la
+        // connexion. Le nôtre a changé entre-temps (synchronisé partout) : on la renomme.
+        if (msg.room.members.find((m) => m.id === msg.you)?.name !== this.opts.name) this.raw({ t: 'rename', name: this.opts.name });
         break;
       case 'room':
         this.room = msg.room;

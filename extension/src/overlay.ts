@@ -39,7 +39,7 @@ const STATUS_LABEL: Record<MemberStatus, string> = {
 
 const STAR = 'M16 1.5l2.2 9.2 8.1-4.9-4.9 8.1 9.2 2.1-9.2 2.2 4.9 8.1-8.1-4.9L16 30.5l-2.2-9.1-8.1 4.9 4.9-8.1L1.5 16l9.1-2.1-4.9-8.1 8.1 4.9z';
 
-function star(): SVGSVGElement {
+export function star(): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 32 32');
@@ -52,7 +52,7 @@ function star(): SVGSVGElement {
 }
 
 /** Icône au trait (style « Feather »), pour ne pas dépendre des polices de la page. */
-function icon(d: string): SVGSVGElement {
+export function icon(d: string): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -62,6 +62,21 @@ function icon(d: string): SVGSVGElement {
   path.setAttribute('d', d);
   svg.append(path);
   return svg;
+}
+
+/** Dans l'élément plein écran s'il y en a un (et si on peut y ajouter un enfant), sinon dans la page. */
+export function placeHost(host: HTMLElement): void {
+  const fs = document.fullscreenElement;
+  const parent = fs && !(fs instanceof HTMLVideoElement) && !(fs instanceof HTMLIFrameElement) ? fs : document.documentElement;
+  if (host.parentNode !== parent) parent.append(host);
+}
+
+/** Les touches tapées dans le panneau ne doivent pas atteindre la page (Espace = pause…). Rend la fonction de nettoyage. */
+export function isolateKeyboard(host: HTMLElement): () => void {
+  const stop = (e: Event) => { if (e.composedPath().includes(host)) e.stopImmediatePropagation(); };
+  const types = ['keydown', 'keyup', 'keypress'];
+  for (const type of types) window.addEventListener(type, stop, true);
+  return () => { for (const type of types) window.removeEventListener(type, stop, true); };
 }
 
 export class Overlay {
@@ -82,6 +97,7 @@ export class Overlay {
   private unread = 0;
   private you: string | null = null;
   private noticeSig = '';
+  private noticeView: Notice[] = [];
   private readonly cleanup: (() => void)[] = [];
 
   constructor(opts: { roomCode: string; roomUrl: string; onChat: (text: string) => void; onRename: (name: string) => void; onLeave: () => void }) {
@@ -151,20 +167,9 @@ export class Overlay {
     this.cleanup.push(() => document.removeEventListener('fullscreenchange', onFs));
   }
 
-  /** Dans l'élément plein écran s'il y en a un (et si on peut y ajouter un enfant), sinon dans la page. */
-  private place(): void {
-    const fs = document.fullscreenElement;
-    const parent = fs && !(fs instanceof HTMLVideoElement) && !(fs instanceof HTMLIFrameElement) ? fs : document.documentElement;
-    if (this.host.parentNode !== parent) parent.append(this.host);
-  }
+  private place(): void { placeHost(this.host); }
 
-  private isolateKeyboard(): void {
-    const stop = (e: Event) => { if (e.composedPath().includes(this.host)) e.stopImmediatePropagation(); };
-    for (const type of ['keydown', 'keyup', 'keypress']) {
-      window.addEventListener(type, stop, true);
-      this.cleanup.push(() => window.removeEventListener(type, stop, true));
-    }
-  }
+  private isolateKeyboard(): void { this.cleanup.push(isolateKeyboard(this.host)); }
 
   private setCollapsed(c: boolean): void {
     this.collapsed = c;
@@ -189,18 +194,26 @@ export class Overlay {
     this.conn.dataset.state = v.connection;
     this.conn.title = v.connection === 'open' ? 'Connecté' : v.connection === 'connecting' ? 'Connexion…' : 'Déconnecté';
 
-    // Redessiner seulement si quelque chose a changé (sinon un clic pourrait tomber
-    // pile pendant le remplacement d'un bouton, rendu chaque seconde).
-    const sig = JSON.stringify(v.notices.map((n) => [n.text, n.tone, n.actions?.map((a) => a.label)]));
+    // Les boutons ne sont recréés que si leur liste change : un texte qui bouge chaque
+    // seconde (compte à rebours de l'attente) est mis à jour sur place, sinon un clic
+    // pourrait tomber pile pendant le remplacement d'un bouton, et le focus serait perdu.
+    // Les boutons appellent l'action de la dernière vue reçue.
+    this.noticeView = v.notices;
+    const sig = JSON.stringify(v.notices.map((n) => [n.tone, n.actions?.map((a) => [a.label, a.href, a.primary])]));
     if (sig !== this.noticeSig) {
       this.noticeSig = sig;
-      this.notices.replaceChildren(...v.notices.map((n) => h('div', { class: `notice ${n.tone ?? 'info'}` },
+      this.notices.replaceChildren(...v.notices.map((n, i) => h('div', { class: `notice ${n.tone ?? 'info'}` },
       h('p', {}, n.text),
       n.actions?.length
-        ? h('div', { class: 'actions' }, ...n.actions.map((a) => a.href
+        ? h('div', { class: 'actions' }, ...n.actions.map((a, j) => a.href
             ? h('a', { class: `btn${a.primary ? ' primary' : ''}`, href: a.href }, a.label)
-            : h('button', { type: 'button', class: `btn${a.primary ? ' primary' : ''}`, onclick: () => a.run?.() }, a.label)))
+            : h('button', { type: 'button', class: `btn${a.primary ? ' primary' : ''}`, onclick: () => this.noticeView[i]?.actions?.[j]?.run?.() }, a.label)))
         : null)));
+    } else {
+      v.notices.forEach((n, i) => {
+        const p = this.notices.children[i]?.querySelector('p');
+        if (p && p.textContent !== n.text) p.textContent = n.text;
+      });
     }
 
     this.detected.textContent = v.detected;
@@ -210,7 +223,7 @@ export class Overlay {
   }
 
   private member(m: MemberInfo): HTMLLIElement {
-    const av = h('span', { class: 'avatar' }, [...m.name][0]!.toUpperCase());
+    const av = h('span', { class: 'avatar' }, ([...m.name.trim()][0] ?? '?').toUpperCase());
     av.style.setProperty('--hue', hueFor(m.name));
     const me = m.id === this.you;
     return h('li', {},
