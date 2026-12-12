@@ -21,7 +21,7 @@ import { SyncEngine } from '../../web/src/core/sync-engine.ts';
 import { adapterFor } from './adapters/index.ts';
 import type { Adapter } from './adapters/base.ts';
 import { ext } from './api.ts';
-import type { Binding, CtlDown, CtlUp } from './messages.ts';
+import type { Binding, CtlDown, CtlUp, UpdateInfo } from './messages.ts';
 import { getNick, onNickChange, setNick } from './nickname.ts';
 import { Overlay, type Notice } from './overlay.ts';
 import { PortSocket } from './port-socket.ts';
@@ -120,6 +120,8 @@ class Session {
   private roomKey: string | null = null;
   /** Le salon vient de changer d'épisode alors qu'on regardait le précédent : on le suivra. */
   private follow: { key: string; at: number } | null = null;
+  /** Version plus récente annoncée par le serveur (null : à jour, ou « plus tard »). */
+  private newVersion: UpdateInfo | null = null;
   private tabUrl = '';
   private tabTitle = '';
   private autoplayBlocked = false;
@@ -164,6 +166,8 @@ class Session {
     this.offNick = onNickChange((n) => this.client.rename(n.name));
     void getNick().then((n) => { if (n) this.client.rename(n.name); });
     this.client.connect();
+    void (ext.runtime.sendMessage({ t: 'updateInfo', server: binding.server }) as Promise<UpdateInfo | null>)
+      .then((info) => { this.newVersion = info ?? null; this.render(); }, () => {});
   }
 
   /** Appelé chaque seconde : vidéo actuelle et URL de l'onglet. */
@@ -309,6 +313,12 @@ class Session {
       if (off.length && key === this.cid) {
         notices.push({ text: `⚠ ${off.map((m) => m.name).join(', ')} ne regarde pas la même chose.`, tone: 'warn' });
       }
+    }
+    if (this.newVersion && !this.fatal) {
+      const u = this.newVersion;
+      notices.push({ text: `Mellon ${u.latest} est disponible (tu as la ${u.installed}).`, actions: [
+        { label: 'Mettre à jour', primary: true, run: () => window.open(u.page, '_blank', 'noopener') },
+        { label: 'Plus tard', run: () => { this.newVersion = null; this.render(); } }] });
     }
     this.overlay.render({ room, you: this.client.you, connection: this.client.state, notices, detected: this.describe() });
   }

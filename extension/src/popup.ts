@@ -9,13 +9,27 @@ import { platformOfHost } from '../../shared/platforms.ts';
 import { ROOM_CODE_RE } from '../../shared/protocol.ts';
 import { cleanNick, h, randomId } from '../../web/src/ui.ts';
 import { DEFAULT_SERVER, ext } from './api.ts';
-import type { Binding, Request, TabState } from './messages.ts';
+import type { Binding, Request, TabState, UpdateInfo } from './messages.ts';
 import { getNick, setNick } from './nickname.ts';
 
 const main = document.getElementById('main')!;
 const ask = <T>(m: Request) => ext.runtime.sendMessage(m) as Promise<T>;
 
 void render();
+void showUpdate();
+
+/** Bandeau « mise à jour disponible » (serveur de l'onglet relié, sinon celui par défaut). */
+async function showUpdate(): Promise<void> {
+  const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
+  const state = tab?.id ? await ask<TabState>({ t: 'tabState', tabId: tab.id }).catch(() => null) : null;
+  const info = await ask<UpdateInfo | null>({ t: 'updateInfo', server: state?.binding?.server ?? DEFAULT_SERVER }).catch(() => null);
+  if (!info) return;
+  const box = document.getElementById('update')!;
+  box.replaceChildren(
+    h('p', {}, `Mise à jour disponible : Mellon ${info.latest} (installée : ${info.installed}).`),
+    h('button', { class: 'primary', onclick: () => void ext.tabs.create({ url: info.page }) }, 'Mettre à jour'));
+  box.hidden = false;
+}
 
 async function render(): Promise<void> {
   const [tab] = await ext.tabs.query({ active: true, currentWindow: true });

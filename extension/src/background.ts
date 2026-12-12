@@ -15,7 +15,8 @@
  * la vidéo : c'est là que la latence compte.
  */
 import { ext } from './api.ts';
-import type { Binding, CtlDown, CtlUp, Request, TabState, WsDown, WsUp } from './messages.ts';
+import { isOutdated, VERSION_RE, type ExtensionInfo } from '../../shared/version.ts';
+import type { Binding, CtlDown, CtlUp, Request, TabState, UpdateInfo, WsDown, WsUp } from './messages.ts';
 
 type Port = chrome.runtime.Port;
 
@@ -148,7 +149,35 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       };
       return state;
     }
+    case 'updateInfo':
+      return updateInfo(msg.server);
   }
+}
+
+// ------------------------------------------------------------------ mise à jour
+
+/** Dernière version annoncée, par serveur (30 min : inutile de redemander à chaque page). */
+const latestCache = new Map<string, { at: number; version: string | null }>();
+const UPDATE_TTL_MS = 30 * 60_000;
+
+async function updateInfo(server: string): Promise<UpdateInfo | null> {
+  let origin: string;
+  try { origin = new URL(server).origin; } catch { return null; }
+  if (!/^https?:/.test(origin)) return null;
+  let cached = latestCache.get(origin);
+  if (!cached || Date.now() - cached.at > UPDATE_TTL_MS) {
+    let version: string | null = null;
+    try {
+      const r = await fetch(`${origin}/api/extension`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      const info = (r.ok ? await r.json() : null) as Partial<ExtensionInfo> | null;
+      if (typeof info?.version === 'string' && VERSION_RE.test(info.version)) version = info.version;
+    } catch { /* serveur injoignable : on réessaiera plus tard */ }
+    latestCache.set(origin, (cached = { at: Date.now(), version }));
+  }
+  const installed = ext.runtime.getManifest().version;
+  return cached.version && isOutdated(installed, cached.version)
+    ? { installed, latest: cached.version, page: `${origin}/extension` }
+    : null;
 }
 
 /** On ne garde que les champs attendus, et le serveur doit être celui du site appelant. */

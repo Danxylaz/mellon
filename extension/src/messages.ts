@@ -25,7 +25,17 @@ export type Request =
   /** Depuis le popup : relier (ou délier) un onglet existant. */
   | { t: 'bind'; tabId: number; binding: Binding; inject: boolean }
   | { t: 'unbind'; tabId: number }
-  | { t: 'tabState'; tabId: number };
+  | { t: 'tabState'; tabId: number }
+  /** Une version plus récente de l'extension est-elle annoncée par ce serveur ? */
+  | { t: 'updateInfo'; server: string };
+
+/** Réponse à « updateInfo » : null si à jour (ou serveur injoignable). */
+export interface UpdateInfo {
+  installed: string;
+  latest: string;
+  /** Page du site qui explique comment mettre à jour (lien absolu). */
+  page: string;
+}
 
 export interface TabState {
   binding: Binding | null;

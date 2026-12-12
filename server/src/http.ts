@@ -5,10 +5,11 @@
  * `node:http` suffit. Ça permet aussi de voir ce qui se passe vraiment.
  */
 import { createReadStream } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { ROOM_CODE_RE, type ControlMode } from '../../shared/protocol.ts';
+import { VERSION_RE, type ExtensionInfo } from '../../shared/version.ts';
 import { TokenBucket } from './limits.ts';
 import type { RoomManager } from './rooms.ts';
 
@@ -99,6 +100,14 @@ export function createHttpHandler(rooms: RoomManager, opts: HttpOptions) {
         return json(res, 200, { files: await listMedia(opts.mediaDir) });
       }
 
+      // Dernière version de l'extension : l'extension et le site proposent la mise à jour.
+      if (p === '/api/extension' && req.method === 'GET') {
+        const info = await extensionInfo(opts.webDir);
+        if (!info) return json(res, 503, { error: 'Version de l’extension inconnue (build incomplet ?).' });
+        res.setHeader('Access-Control-Allow-Origin', '*'); // information publique
+        return json(res, 200, info);
+      }
+
       if (p === '/healthz') return json(res, 200, { ok: true, rooms: rooms.size });
 
       // ---- Vidéos hébergées : réservées aux salons existants (?room=CODE)
@@ -123,6 +132,21 @@ export function createHttpHandler(rooms: RoomManager, opts: HttpOptions) {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/** Lu à chaque appel (fichier minuscule) : un nouveau build est pris en compte sans redémarrer. */
+async function extensionInfo(webDir: string): Promise<ExtensionInfo | null> {
+  try {
+    const { version } = JSON.parse(await readFile(path.join(webDir, 'downloads', 'version.json'), 'utf8')) as { version?: unknown };
+    if (typeof version !== 'string' || !VERSION_RE.test(version)) return null;
+    return {
+      version,
+      page: '/extension',
+      downloads: { chrome: '/downloads/mellon-chrome.zip', firefox: '/downloads/mellon-firefox.zip' },
+    };
+  } catch {
+    return null;
+  }
+}
 
 function json(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

@@ -19,3 +19,13 @@ test('Prime : lien qui lance un épisode, sur le site de chacun', () => {
   }
   assert.equal(primeEpisodeUrl('https://www.netflix.com/watch/1', id), null);
 });
+
+test('versions de l’extension', async () => {
+  const { compareVersions, isOutdated } = await import('../shared/version.ts');
+  assert.equal(compareVersions('0.2.10', '0.2.9'), 1);
+  assert.equal(compareVersions('0.2.3', '0.2.3'), 0);
+  assert.equal(compareVersions('0.2', '0.2.0'), 0);
+  assert.ok(isOutdated('0.2.2', '0.2.3'));
+  assert.ok(isOutdated('0.9.9', '1.0.0'));
+  assert.ok(!isOutdated('0.3.0', '0.2.9'));
+});
