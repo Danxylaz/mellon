@@ -24,10 +24,12 @@ type SiteMsg =
   | { type: 'session'; reqId: string; room: string }
   | { type: 'hub-open'; id: string; room: string; clientId: string; rename?: string }
   | { type: 'hub-send'; id: string; data: string }
-  | { type: 'hub-close'; id: string };
+  | { type: 'hub-close'; id: string }
+  | { type: 'hub-probe'; id: string };
 
 const reply = (m: Record<string, unknown>) => window.postMessage({ source: 'mellon-extension', ...m }, location.origin);
-const ask = (m: Request) => ext.runtime.sendMessage(m) as Promise<unknown>;
+/** Extension rechargée : sendMessage peut lever une exception tout de suite, pas seulement échouer. */
+const ask = async (m: Request): Promise<unknown> => ext.runtime.sendMessage(m) as Promise<unknown>;
 
 /** Sockets virtuels ouverts par la page, par identifiant. */
 const sockets = new Map<string, chrome.runtime.Port>();
@@ -43,7 +45,7 @@ window.addEventListener('message', (e: MessageEvent<SiteMsg & { source?: string 
         .then((r) => {
           const err = (r as { error?: string } | undefined)?.error;
           reply({ type: 'opened', ok: !err, error: err });
-        });
+        }, () => reply({ type: 'opened', ok: false, error: 'L’extension ne répond pas : recharge la page.' }));
       return;
     case 'session':
       void ask({ t: 'session', room: String(m.room) })
@@ -58,6 +60,10 @@ window.addEventListener('message', (e: MessageEvent<SiteMsg & { source?: string 
     case 'hub-close':
       sockets.get(m.id)?.disconnect();
       sockets.delete(m.id);
+      return;
+    case 'hub-probe':
+      // Le site vérifie qu'on est toujours là (voir ExtensionSocket). Seulement si le port vit.
+      if (sockets.has(m.id)) reply({ type: 'hub-alive', id: m.id });
       return;
   }
 });

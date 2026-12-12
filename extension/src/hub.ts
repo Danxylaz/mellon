@@ -20,6 +20,7 @@
  *
  * Aucune API d'extension ici (testable dans Node, voir test/hub.test.ts).
  */
+import { sourceKey } from '../../shared/platforms.ts';
 import { LIMITS, type ChatMessage, type ClientMessage, type MemberStatus, type RoomSnapshot, type ServerMessage } from '../../shared/protocol.ts';
 import type { SocketLike } from '../../web/src/core/client.ts';
 import type { WsDown } from './messages.ts';
@@ -34,6 +35,8 @@ export interface HubPeer {
 }
 
 interface PeerState {
+  /** L'onglet a reçu « open » (il ne doit pas le recevoir deux fois). */
+  opened: boolean;
   /** L'onglet a envoyé son hello : il reçoit les messages du salon. */
   joined: boolean;
   /** Nouveau pseudo choisi explicitement (bouton ✎ du site), à appliquer à son hello. */
@@ -70,7 +73,7 @@ const OPEN = 1;
 const rankOf = (status: MemberStatus, contentId: string | null) => (status !== 'loading' ? 2 : contentId ? 1 : 0);
 
 export class Hub {
-  private readonly ws: SocketLike;
+  private ws!: SocketLike;
   private opened = false;
   private closed = false;
   private hello: Hello | null = null;
@@ -83,13 +86,35 @@ export class Hub {
   private lingerTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(readonly url: string, readonly room: string, readonly clientId: string, private readonly hooks: HubHooks) {
-    this.ws = hooks.socket(url);
-    this.ws.onopen = () => {
+    this.connect();
+  }
+
+  private connect(): void {
+    const ws = this.hooks.socket(this.url);
+    this.ws = ws;
+    ws.onopen = () => {
       this.opened = true;
-      for (const p of this.peers.keys()) p.post({ t: 'open' });
+      // Reconnexion (jeton d'hôte arrivé après coup) : on se présente à nouveau nous-mêmes.
+      if (this.hello) ws.send(JSON.stringify(this.hello));
+      for (const [p, s] of this.peers) if (!s.opened) { s.opened = true; p.post({ t: 'open' }); }
     };
-    this.ws.onmessage = (ev) => this.fromServer(String(ev.data));
-    this.ws.onclose = () => this.close();
+    ws.onmessage = (ev) => this.fromServer(String(ev.data));
+    ws.onclose = () => this.close();
+  }
+
+  /**
+   * Nouvelle connexion au serveur pour la même place, sans déranger les onglets : le
+   * serveur remplace l'ancienne (même clientId) et renvoie un welcome, distribué à tous.
+   * L'ancienne socket est muette : son « replaced » ne doit atteindre personne.
+   */
+  private reconnect(): void {
+    const old = this.ws;
+    old.onopen = old.onmessage = old.onclose = null;
+    this.opened = false;
+    this.welcome = null;
+    this.pings.clear();
+    this.connect();
+    try { old.close(); } catch { /* déjà fermé */ }
   }
 
   get info(): HubInfo {
@@ -106,7 +131,7 @@ export class Hub {
     if (this.closed) return peer.close();
     if (this.lingerTimer) clearTimeout(this.lingerTimer);
     this.lingerTimer = null;
-    this.peers.set(peer, { joined: false, status: null, rename: rename || undefined });
+    this.peers.set(peer, { opened: this.opened, joined: false, status: null, rename: rename || undefined });
     if (this.opened) peer.post({ t: 'open' });
   }
 
@@ -168,7 +193,9 @@ export class Hub {
   }
 
   private onHello(peer: HubPeer, state: PeerState, msg: Hello): void {
-    if (!this.opened) return; // impossible en pratique : l'onglet attend « open » pour se présenter
+    // Impossible en pratique pour le premier : l'onglet attend « open » pour se présenter.
+    // Pendant une reconnexion (hello déjà connu), on l'accepte : le welcome suivra.
+    if (!this.hello && !this.opened) return;
     // Un onglet d'une autre version (extension pas à jour…) ne doit pas faire échouer les autres.
     if (this.hello && msg.v !== this.hello.v) {
       peer.post({ t: 'msg', data: JSON.stringify({ t: 'error', code: 'bad_version', message: 'Version incompatible : recharge la page ou mets à jour l’extension.' } satisfies ServerMessage) });
@@ -190,21 +217,33 @@ export class Hub {
     // Renommage pendant que la place est ouverte : on se reconnecte avec le nouveau pseudo
     // (tous les onglets reviennent tout seuls ; le serveur garde la place grâce au clientId).
     if (rename && rename !== this.hello.name) return this.close();
-    if (msg.hostToken && !this.hello.hostToken) this.hello.hostToken = msg.hostToken; // pour les reconnexions
+    // Jeton d'hôte apporté par un onglet arrivé après le premier (la page du site, qui l'a
+    // gardé) : le serveur ne le lit qu'au hello, donc on se reconnecte avec.
+    if (msg.hostToken && !this.hello.hostToken) {
+      this.hello.hostToken = msg.hostToken;
+      return this.reconnect(); // le welcome de la nouvelle connexion ira à tous, celui-ci compris
+    }
     if (this.welcome) peer.post({ t: 'msg', data: JSON.stringify({ t: 'welcome', ...this.welcome }) });
     // Sinon le welcome est en route : il sera distribué à tous ceux qui ont dit hello.
   }
 
-  /** Statut du membre = celui de l'onglet qui a un lecteur (le plus récent à égalité). */
+  /**
+   * Statut du membre = celui de l'onglet qui regarde la vidéo du salon, sinon celui qui a
+   * un lecteur (le plus récent à égalité). Plus aucun onglet n'en donne : « chargement ».
+   */
   private pushStatus(): void {
     if (!this.welcome) return;
+    const roomKey = sourceKey(this.welcome.room.source);
+    const score = (st: NonNullable<PeerState['status']>) => (roomKey && st.contentId === roomKey ? 10 : 0) + st.rank;
     let best: PeerState['status'] = null;
     for (const s of this.peers.values()) {
       const st = s.status;
-      if (st && (!best || st.rank > best.rank || (st.rank === best.rank && st.seq > best.seq))) best = st;
+      if (st && (!best || score(st) > score(best) || (score(st) === score(best) && st.seq > best.seq))) best = st;
     }
-    if (!best) return;
-    const out = JSON.stringify({ t: 'status', status: best.status, contentId: best.contentId } satisfies ClientMessage);
+    if (!best && !this.sentStatus) return;
+    const out = JSON.stringify(best
+      ? { t: 'status', status: best.status, contentId: best.contentId } satisfies ClientMessage
+      : { t: 'status', status: 'loading', contentId: null } satisfies ClientMessage);
     if (out === this.sentStatus) return;
     this.sentStatus = out;
     this.send(out);

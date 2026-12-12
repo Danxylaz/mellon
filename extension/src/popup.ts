@@ -49,9 +49,11 @@ async function render(): Promise<void> {
   const roomInput = h('input', { placeholder: 'Code ou lien du salon', required: true, autocomplete: 'off' });
   const nameInput = h('input', { placeholder: 'Ton pseudo', required: true, maxLength: 24, value: name });
   const error = h('p', { class: 'error', hidden: true });
+  let busy = false; // double envoi : une seule place, pas deux clientId
   const form = h('form', {
     onsubmit: async (e: Event) => {
       e.preventDefault();
+      if (busy) return;
       const parsed = parseRoom(roomInput.value);
       const nick = nameInput.value.replace(/\s+/g, ' ').trim();
       if (!parsed) return showError('Code de salon invalide (6 caractères, ou le lien complet).');
@@ -59,8 +61,13 @@ async function render(): Promise<void> {
       // Déjà une place dans ce salon (sur le site, un autre onglet) : on la reprend.
       const same = state.sessions.find((x) => x.server === parsed.server && x.room === parsed.room);
       const binding: Binding = same ? toBinding(same) : { ...parsed, name: nick, clientId: `ext-${randomId()}` };
-      if (!(await link(binding))) return;
-      if (!same) await ext.storage.local.set({ name: nick });
+      busy = true;
+      try {
+        if (!(await link(binding))) return;
+        if (!same) await ext.storage.local.set({ name: nick });
+      } finally {
+        busy = false;
+      }
       void render();
     },
   },

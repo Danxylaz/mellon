@@ -33,8 +33,12 @@ export interface ExtensionSession {
   hostToken?: string;
 }
 
-/** La place déjà ouverte dans ce navigateur pour ce salon (onglet Netflix…), s'il y en a une. */
-export function extensionSession(room: string, timeoutMs = 800): Promise<ExtensionSession | null> {
+/**
+ * La place déjà ouverte dans ce navigateur pour ce salon (onglet Netflix…), s'il y en a une.
+ * Le délai est large : un service worker endormi met parfois plus d'une seconde à répondre,
+ * et sans réponse on rejoindrait le salon une deuxième fois (autre clientId).
+ */
+export function extensionSession(room: string, timeoutMs = 3000): Promise<ExtensionSession | null> {
   if (!hasExtensionHub()) return Promise.resolve(null);
   const reqId = newId();
   return new Promise((resolve) => {
@@ -52,6 +56,23 @@ export function extensionSession(room: string, timeoutMs = 800): Promise<Extensi
   });
 }
 
+/** Demande à l'extension d'ouvrir ce lien dans un onglet relié à notre place. null : pas de réponse. */
+export function openOnPlatform(url: string, binding: ExtensionSession, timeoutMs = 5000): Promise<{ ok: boolean; error?: string } | null> {
+  return new Promise((resolve) => {
+    const stop = listen((m) => {
+      if (m.type !== 'opened') return;
+      done({ ok: !!(m as { ok?: boolean }).ok, error: (m as { error?: string }).error });
+    });
+    const timer = setTimeout(() => done(null), timeoutMs);
+    function done(r: { ok: boolean; error?: string } | null): void {
+      stop();
+      clearTimeout(timer);
+      resolve(r);
+    }
+    post({ type: 'open', url, binding });
+  });
+}
+
 /** Un « WebSocket » qui passe par l'extension. Même forme qu'un vrai, pour MellonClient. */
 export class ExtensionSocket implements SocketLike {
   readyState = 0; // CONNECTING
@@ -62,6 +83,8 @@ export class ExtensionSocket implements SocketLike {
   private readonly stop: () => void;
 
   private lastSeen = Date.now();
+  private probed = false;
+  private probedAt = 0;
   private readonly watchdog: ReturnType<typeof setInterval>;
 
   /**
@@ -72,15 +95,25 @@ export class ExtensionSocket implements SocketLike {
     this.stop = listen((m) => {
       if (m.id !== this.id) return;
       this.lastSeen = Date.now();
+      this.probed = false;
+      if (m.type === 'hub-alive') return;
       if (m.type === 'hub-open') { this.readyState = 1; this.onopen?.(); }
       else if (m.type === 'hub-msg') this.onmessage?.({ data: m.data });
       else if (m.type === 'hub-close') { if (m.dead) onDead(); this.finish(); }
     });
     // Le pont peut aussi disparaître sans rien dire (Firefox détruit les scripts de contenu
-    // d'une extension mise à jour) : pas d'ouverture en 10 s, ou plus rien pendant 30 s
-    // alors que MellonClient pingue toutes les 10 s → on passe à une connexion directe.
+    // d'une extension mise à jour). Un simple silence ne suffit pas à le croire mort : dans
+    // un onglet en arrière-plan, le navigateur ralentit les minuteries (pings toutes les
+    // minutes au lieu de 10 s), et se connecter seul éjecterait l'onglet Netflix de la place.
+    // Après un silence, on demande donc au pont s'il est là ; pas de réponse au tour
+    // suivant → connexion directe.
     this.watchdog = setInterval(() => {
-      if (Date.now() - this.lastSeen > (this.readyState === 1 ? 30_000 : 10_000)) {
+      if (Date.now() - this.lastSeen <= (this.readyState === 1 ? 30_000 : 10_000)) return;
+      if (!this.probed) {
+        this.probed = true;
+        this.probedAt = Date.now();
+        post({ type: 'hub-probe', id: this.id });
+      } else if (Date.now() - this.probedAt >= 2000) {
         onDead();
         this.close();
       }

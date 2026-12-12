@@ -95,6 +95,7 @@ export class Overlay {
   private unread = 0;
   private you: string | null = null;
   private noticeSig = '';
+  private noticeView: Notice[] = [];
   private readonly cleanup: (() => void)[] = [];
 
   constructor(opts: { roomCode: string; roomUrl: string; onChat: (text: string) => void; onLeave: () => void }) {
@@ -176,18 +177,26 @@ export class Overlay {
     this.conn.dataset.state = v.connection;
     this.conn.title = v.connection === 'open' ? 'Connecté' : v.connection === 'connecting' ? 'Connexion…' : 'Déconnecté';
 
-    // Redessiner seulement si quelque chose a changé (sinon un clic pourrait tomber
-    // pile pendant le remplacement d'un bouton, rendu chaque seconde).
-    const sig = JSON.stringify(v.notices.map((n) => [n.text, n.tone, n.actions?.map((a) => a.label)]));
+    // Les boutons ne sont recréés que si leur liste change : un texte qui bouge chaque
+    // seconde (compte à rebours de l'attente) est mis à jour sur place, sinon un clic
+    // pourrait tomber pile pendant le remplacement d'un bouton, et le focus serait perdu.
+    // Les boutons appellent l'action de la dernière vue reçue.
+    this.noticeView = v.notices;
+    const sig = JSON.stringify(v.notices.map((n) => [n.tone, n.actions?.map((a) => [a.label, a.href, a.primary])]));
     if (sig !== this.noticeSig) {
       this.noticeSig = sig;
-      this.notices.replaceChildren(...v.notices.map((n) => h('div', { class: `notice ${n.tone ?? 'info'}` },
+      this.notices.replaceChildren(...v.notices.map((n, i) => h('div', { class: `notice ${n.tone ?? 'info'}` },
       h('p', {}, n.text),
       n.actions?.length
-        ? h('div', { class: 'actions' }, ...n.actions.map((a) => a.href
+        ? h('div', { class: 'actions' }, ...n.actions.map((a, j) => a.href
             ? h('a', { class: `btn${a.primary ? ' primary' : ''}`, href: a.href }, a.label)
-            : h('button', { type: 'button', class: `btn${a.primary ? ' primary' : ''}`, onclick: () => a.run?.() }, a.label)))
+            : h('button', { type: 'button', class: `btn${a.primary ? ' primary' : ''}`, onclick: () => this.noticeView[i]?.actions?.[j]?.run?.() }, a.label)))
         : null)));
+    } else {
+      v.notices.forEach((n, i) => {
+        const p = this.notices.children[i]?.querySelector('p');
+        if (p && p.textContent !== n.text) p.textContent = n.text;
+      });
     }
 
     this.detected.textContent = v.detected;
@@ -197,7 +206,7 @@ export class Overlay {
   }
 
   private member(m: MemberInfo): HTMLLIElement {
-    const av = h('span', { class: 'avatar' }, [...m.name][0]!.toUpperCase());
+    const av = h('span', { class: 'avatar' }, ([...m.name.trim()][0] ?? '?').toUpperCase());
     av.style.setProperty('--hue', hueFor(m.name));
     return h('li', {},
       av,

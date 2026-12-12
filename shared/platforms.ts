@@ -40,7 +40,9 @@ const RULES: Rule[] = [
     // https://www.primevideo.com/detail/0ABCDEF…/  · https://www.primevideo.com/region/eu/detail/…
     // https://www.amazon.fr/gp/video/detail/B0ABCDEFGH/ · https://www.amazon.fr/dp/B0ABCDEFGH
     kind: 'prime',
-    host: /(^|\.)(primevideo\.com|amazon\.[a-z.]+)$/,
+    // Seulement les domaines Amazon connus (ceux du manifeste) : « amazon.fr.exemple.com »
+    // ne doit pas passer pour Prime Video.
+    host: /(^|\.)(primevideo\.com|amazon\.(com|fr|de|co\.uk|es|it|ca|co\.jp))$/,
     id: (u) => first(/\/detail\/([A-Za-z0-9._-]+)/, u.pathname) ?? first(/\/dp\/([A-Z0-9]{10})/, u.pathname),
   },
   {

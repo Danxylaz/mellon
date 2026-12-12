@@ -255,6 +255,85 @@ describe('hub : une place partagée par plusieurs onglets', () => {
     hub.close(); other.close();
   });
 
+  test('statut : sans plus aucun onglet qui en donne, retour à « loading »', async () => {
+    const { code } = await createRoom('all');
+    const other = await RawClient.join(code, 'Gandalf');
+    const { hub } = makeHub(code);
+    const site = new FakePeer(hub);
+    const player = new FakePeer(hub);
+    const w = await site.join('Pippin', 'web');
+    await player.join('Pippin', 'extension');
+    const statusOf = (room: RoomSnapshot) => room.members.find((m) => m.id === w.you)?.status;
+    other.send({ t: 'source', source: YT });
+    await other.next((m) => m.t === 'room' && m.cause === 'source');
+
+    // Le site ne donne jamais de statut : seul l'onglet de la plateforme en envoie.
+    player.send({ t: 'status', status: 'ready', contentId: 'youtube:x' });
+    await other.next<RoomMsg>((m) => m.t === 'room' && statusOf(m.room) === 'ready', 0);
+    hub.detach(player);
+    await other.next<RoomMsg>((m) => m.t === 'room' && statusOf(m.room) === 'loading');
+    hub.close(); other.close();
+  });
+
+  test('statut : l’onglet sur la vidéo du salon l’emporte sur un autre onglet plus récent', async () => {
+    const { code } = await createRoom('all');
+    const other = await RawClient.join(code, 'Gandalf');
+    const { hub } = makeHub(code);
+    const a = new FakePeer(hub);
+    const b = new FakePeer(hub);
+    const w = await a.join('Pippin');
+    await b.join('Pippin');
+    const contentOf = (room: RoomSnapshot) => room.members.find((m) => m.id === w.you)?.contentId;
+    other.send({ t: 'source', source: YT });
+    await other.next((m) => m.t === 'room' && m.cause === 'source');
+
+    a.send({ t: 'status', status: 'loading', contentId: 'youtube:x' });
+    await other.next<RoomMsg>((m) => m.t === 'room' && contentOf(m.room) === 'youtube:x', 0);
+    // Un autre onglet (autre épisode) se signale après : il ne doit pas prendre le dessus.
+    b.send({ t: 'status', status: 'loading', contentId: 'youtube:autre' });
+    await sleep(100);
+    assert.equal(contentOf(other.room), 'youtube:x');
+    hub.close(); other.close();
+  });
+
+  test('jeton d’hôte apporté par un onglet arrivé après le premier : la place devient hôte, sans couper les onglets', async () => {
+    const { code, hostToken } = await createRoom('host');
+    const other = await RawClient.join(code, 'Gandalf'); // premier arrivé : hôte faute de mieux
+    assert.equal(other.room.hostId, other.you);
+    const { hub, spies } = makeHub(code);
+    const tab = new FakePeer(hub);
+    const site = new FakePeer(hub);
+    const w = await tab.join('Frodon', 'extension'); // onglet de la plateforme, sans jeton
+    assert.notEqual(w.room.hostId, w.you);
+
+    hub.attach(site);
+    await site.waitDown((m) => m.t === 'open');
+    const fromTab = tab.msgs.length;
+    site.hello('Frodon', 'web', { hostToken });
+    const ws = await site.waitMsg<Welcome>((m) => m.t === 'welcome');
+    assert.equal(ws.you, w.you, 'même membre');
+    assert.equal(ws.room.hostId, w.you, 'le jeton a atteint le serveur');
+    const wt = await tab.waitMsg<Welcome>((m) => m.t === 'welcome', fromTab);
+    assert.equal(wt.room.hostId, w.you, 'l’onglet de la plateforme reçoit le nouvel état');
+    await other.next<RoomMsg>((m) => m.t === 'room' && m.room.hostId === w.you, 0);
+
+    // Personne n'a vu « replaced » ni de coupure ; le hub reste ouvert.
+    await sleep(100);
+    for (const p of [tab, site]) {
+      assert.equal(p.msgs.filter((m) => m.t === 'error').length, 0);
+      assert.equal(p.closed, 0);
+      assert.equal(p.downs.filter((m) => m.t === 'open').length, 1, '« open » une seule fois');
+    }
+    assert.equal(spies.closes, 0);
+    assert.equal(hub.info.hostToken, hostToken);
+    assert.equal(other.room.members.length, 2);
+
+    // Et l'hôte contrôle : un ordre de l'onglet est accepté.
+    tab.send({ t: 'mode', mode: 'all' });
+    await other.next<RoomMsg>((m) => m.t === 'room' && m.room.mode === 'all');
+    hub.close(); other.close();
+  });
+
   test('notice : seulement à l’onglet qui a agi', async () => {
     const { code, hostToken } = await createRoom('host');
     const host = await RawClient.join(code, 'Gandalf', { hostToken });

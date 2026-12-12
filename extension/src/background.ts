@@ -16,6 +16,7 @@
  * la vidéo : c'est là que la latence compte.
  */
 import { contentIdFromUrl, platformOfHost } from '../../shared/platforms.ts';
+import { ROOM_CODE_RE } from '../../shared/protocol.ts';
 import { randomId } from '../../web/src/ui.ts';
 import { DEFAULT_SERVER, ext } from './api.ts';
 import type { SocketLike } from '../../web/src/core/client.ts';
@@ -174,8 +175,11 @@ function relay(port: Port): void {
 async function renameBindings(clientId: string, name: string): Promise<void> {
   const all = await ext.storage.session.get(null);
   for (const [k, v] of Object.entries(all)) {
-    const b = v as Binding;
-    if (k.startsWith('tab:') && b?.clientId === clientId && b.name !== name) await setBinding(Number(k.slice(4)), { ...b, name });
+    if (!k.startsWith('tab:') || (v as Binding)?.clientId !== clientId) continue;
+    // Relue juste avant d'écrire : l'onglet a pu quitter le salon entre-temps.
+    const tabId = Number(k.slice(4));
+    const b = await getBinding(tabId);
+    if (b?.clientId === clientId && b.name !== name) await setBinding(tabId, { ...b, name });
   }
 }
 
@@ -230,7 +234,8 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       if (tabId === undefined) throw new Error('Refusé.');
       const { name = '', lobbyCollapsed = false } = (await ext.storage.local.get(['name', 'lobbyCollapsed'])) as { name?: string; lobbyCollapsed?: boolean };
       const left = ((await ext.storage.session.get(leftKey(tabId)))[leftKey(tabId)] as string | undefined) ?? null;
-      const state: LobbyState = { sessions: sessions().filter((x) => x.connected), left, name, collapsed: lobbyCollapsed };
+      // Le panneau n'a pas besoin du jeton d'hôte (la liaison le reprend dans le service worker).
+      const state: LobbyState = { sessions: sessions().filter((x) => x.connected).map(({ hostToken: _, ...x }) => x), left, name, collapsed: lobbyCollapsed };
       return state;
     }
     case 'join': {
@@ -240,6 +245,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       if (tabId === undefined) throw new Error('Refusé.');
       const server = new URL(msg.server).origin;
       const room = String(msg.room).toUpperCase();
+      if (!ROOM_CODE_RE.test(room)) throw new Error('Code de salon invalide.');
       const live = sessions().find((x) => x.server === server && x.room === room);
       if (!live) {
         const r = await fetch(`${server}/api/rooms/${room}`).catch(() => null);
@@ -280,7 +286,9 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       const kind = platformOfHost(url.hostname);
       const cid = kind ? contentIdFromUrl(kind, url.href) : null;
       const key = String(msg.key);
-      if (url.protocol !== 'https:' || url.hostname !== new URL(sender.tab.url).hostname || !cid || (key !== cid && !key.startsWith(`${cid}:`))) {
+      // Même plateforme (www.netflix.com / netflix.com, primevideo.com / amazon.fr…) : la
+      // liste des domaines de chaque plateforme est fermée (shared/platforms.ts).
+      if (url.protocol !== 'https:' || !kind || kind !== platformOfHost(new URL(sender.tab.url).hostname) || !cid || (key !== cid && !key.startsWith(`${cid}:`))) {
         throw new Error('Lien refusé.');
       }
       const done = (await ext.storage.session.get(autonavKey(tabId)))[autonavKey(tabId)];
@@ -324,7 +332,7 @@ const cleanName = (n: unknown) => String(n ?? '').replace(/\s+/g, ' ').trim().sl
 function cleanBinding(b: Binding, fromUrl?: string): Binding {
   const server = new URL(fromUrl ?? b.server).origin;
   return {
-    server, room: String(b.room).slice(0, 16), name: String(b.name).slice(0, 40),
+    server, room: String(b.room).toUpperCase().slice(0, 16), name: String(b.name).slice(0, 40),
     clientId: String(b.clientId).slice(0, 64), hostToken: b.hostToken ? String(b.hostToken).slice(0, 128) : undefined,
     auto: b.auto ? true : undefined,
   };

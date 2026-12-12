@@ -186,6 +186,12 @@ class Session {
    */
   private followKey: string | null = null;
   private arriving = true;
+  /** Dernière vidéo que CET onglet a donnée au salon (le site, même membre, a le même `you`). */
+  private ownSourceKey: string | null = null;
+  /** Dernier contenu reconnu (non nul), pour ignorer un passage éclair par « rien ». */
+  private lastRealCid: string | null = null;
+  /** Quelqu'un d'autre a été vu dans le salon : plus besoin d'aider à inviter. */
+  private seenOther = false;
 
   constructor(binding: Binding, private readonly adapter: Adapter, private readonly onLeave: () => void) {
     this.roomUrl = `${binding.server}/r/${binding.room}`;
@@ -250,6 +256,7 @@ class Session {
 
   private setSource(src: MediaSource): void {
     this.sourceSentAt = Date.now();
+    this.ownSourceKey = sourceKey(src);
     this.client.setSource(src);
   }
 
@@ -272,7 +279,10 @@ class Session {
     if (series(this.cid) === series(key)) return;
     this.navAskedFor = key;
     void ext.runtime.sendMessage({ t: 'navigate', url: s.url, key } satisfies Request)
-      .then((r: { ok?: boolean } | undefined) => { if (r?.ok) this.overlay.toast('Mellon t’emmène sur la vidéo du salon…'); })
+      .then((r: { ok?: boolean; error?: string } | undefined) => {
+        if (r?.ok) this.overlay.toast('Mellon t’emmène sur la vidéo du salon…');
+        else if (r?.error) this.overlay.toast('Mellon n’a pas pu t’emmener sur la vidéo du salon : utilise « Y aller ».');
+      })
       .catch(() => {});
   }
 
@@ -284,7 +294,10 @@ class Session {
       // recharger sa page sur l'épisode suivant) n'est jamais ramené en arrière.
       if (!this.client.canControl) this.followKey = key;
     }
-    if (cause === 'source' && by !== this.client.you) this.followKey = key;
+    // Une vidéo choisie ailleurs (un autre membre, ou la page du site, qui est le même membre
+    // que cet onglet) : on la suit. Seul l'écho de notre propre choix est ignoré.
+    const own = by === this.client.you && key === this.ownSourceKey;
+    if (cause === 'source' && !own) this.followKey = key;
     // Nouvelle source choisie : le serveur a remis tout le monde en « chargement ».
     if (cause === 'source') this.engine.detach(this.cid);
     this.sync();
@@ -303,14 +316,23 @@ class Session {
     if (!room || this.fatal || this.client.state !== 'open' || this.cid === this.lastCid) return;
     // Un onglet relié tout seul qui passe du catalogue à une vidéo n'impose pas ce choix
     // au salon (on n'a peut-être pas voulu regarder ça ensemble) : bouton « Regarder ceci ».
-    const navigated = this.lastCid !== undefined && !(this.auto && this.lastCid === null);
+    // Retour éclair sur la même vidéo après un instant sans rien (lecteur qui se recharge) :
+    // ce n'est pas une navigation.
+    const prev = this.lastCid;
+    const navigated = prev !== undefined && !(this.auto && prev === null) && !(prev === null && this.cid === this.lastRealCid);
     this.lastCid = this.cid;
+    if (this.cid) this.lastRealCid = this.cid;
     const key = sourceKey(room.source);
     if (!this.cid || this.cid === key || !this.client.canControl) return;
+    // Prime : l'épisode n'est momentanément plus détecté et l'on ne voit que la série du
+    // salon. Ce n'est pas un choix de vidéo.
+    if (key?.startsWith(`${this.cid}:`)) return;
     // Le salon a choisi une série (lien Prime collé sur le site) et je lance un épisode
     // de cette série : on précise la source avec l'épisode.
     const refines = !!key && this.cid.startsWith(`${key}:`);
-    if (navigated || !room.source || refines) {
+    // Salon sans vidéo : la première venue devient la sienne, sauf dans un onglet relié
+    // tout seul (bouton « Regarder ceci » à la place, voir render()).
+    if (navigated || (!room.source && !this.auto) || refines) {
       const src = this.adapter.source(this.tabUrl, this.tabTitle);
       if (src) this.setSource(src);
     }
@@ -358,7 +380,11 @@ class Session {
         notices.push({ text: 'Le navigateur a bloqué la lecture automatique.', actions: [
           { label: 'Rejoindre la lecture', primary: true, run: () => this.engine.userResume() }] });
       }
-      if (!room.source) {
+      const mine = !room.source && this.auto && this.cid && this.client.canControl ? this.adapter.source(this.tabUrl, this.tabTitle) : null;
+      if (mine) {
+        notices.push({ text: 'Le salon n’a pas encore de vidéo.', actions: [
+          { label: 'Regarder ceci ensemble', primary: true, run: () => this.setSource(mine) }] });
+      } else if (!room.source) {
         notices.push({ text: this.client.canControl
           ? 'Lance une vidéo : elle deviendra celle du salon.'
           : 'L’hôte n’a pas encore choisi quoi regarder.' });
@@ -377,8 +403,9 @@ class Session {
           actions: this.client.canControl ? [{ label: 'Continuer sans attendre', run: () => this.client.forceResume() }] : [],
         });
       }
-      // Salon tout neuf (créé depuis ce panneau) : on aide à inviter du monde.
-      if (room.members.filter((m) => m.connected).length === 1) {
+      // Salon tout neuf (personne d'autre n'est encore venu) : on aide à inviter du monde.
+      if (room.members.some((m) => m.connected && m.id !== this.client.you)) this.seenOther = true;
+      if (!this.seenOther && room.members.filter((m) => m.connected).length === 1) {
         notices.push({ text: 'Tu es seul dans le salon. Envoie le lien à tes amis :', actions: [
           { label: 'Copier le lien d’invitation', primary: true, run: () => {
             void navigator.clipboard.writeText(this.roomUrl)
