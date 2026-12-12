@@ -112,6 +112,7 @@ class Session {
   private cid: string | null = null;
   /** Contenu vu au tour précédent (undefined : pas encore observé). Sert à repérer une navigation. */
   private lastCid: string | null | undefined = undefined;
+  private pendingCid: string | null | undefined = undefined;
   private tabUrl = '';
   private tabTitle = '';
   private autoplayBlocked = false;
@@ -161,7 +162,12 @@ class Session {
       this.video = video;
       this.player = video ? this.adapter.createPlayer(video) : null;
     }
-    this.cid = this.adapter.contentId(tabUrl);
+    // Le contenu doit être stable deux secondes de suite avant qu'on y réagisse : pendant
+    // un changement d'épisode, le lecteur affiche parfois un instant l'ancien titre.
+    const cid = this.adapter.contentId(tabUrl);
+    if (cid === this.pendingCid) this.cid = cid;
+    this.pendingCid = cid;
+    if (this.lastCid === undefined) this.cid = cid; // première observation : pas d'attente
     this.followNavigation();
     this.sync();
     this.render();
@@ -185,8 +191,12 @@ class Session {
     if (!room || this.fatal || this.cid === this.lastCid) return;
     const navigated = this.lastCid !== undefined;
     this.lastCid = this.cid;
-    if (!this.cid || this.cid === sourceKey(room.source) || !this.client.canControl) return;
-    if (navigated || !room.source) {
+    const key = sourceKey(room.source);
+    if (!this.cid || this.cid === key || !this.client.canControl) return;
+    // Le salon a choisi une série (lien Prime collé sur le site) et je lance un épisode
+    // de cette série : on précise la source avec l'épisode.
+    const refines = !!key && this.cid.startsWith(`${key}:`);
+    if (navigated || !room.source || refines) {
       const src = this.adapter.source(this.tabUrl, this.tabTitle);
       if (src) this.client.setSource(src);
     }
@@ -267,6 +277,23 @@ class Session {
     const title = s.title || s.id;
     const actions: Notice['actions'] = [];
     let text: string;
+    const key = sourceKey(s)!;
+    const series = (id: string) => id.split(':').slice(0, 2).join(':'); // « prime:<série> »
+    if (this.cid && this.cid.startsWith(`${key}:`) && !this.client.canControl) {
+      // Le salon n'a choisi que la série ; c'est l'hôte qui lancera l'épisode.
+      return { text: 'Le salon n’a pas encore lancé d’épisode de cette série : attends l’hôte.', tone: 'info' };
+    }
+    if (this.cid && series(this.cid) === series(key) && this.cid !== key) {
+      // Même série, autre épisode (Prime : l'URL est la même, seul l'épisode diffère).
+      const mine = this.adapter.source(this.tabUrl, this.tabTitle)?.title;
+      return {
+        text: `Tu n’es pas sur le même épisode. Le salon regarde « ${title} »${mine ? ` ; toi : « ${mine} »` : ''}. Choisis cet épisode dans la liste.`,
+        tone: 'warn',
+        actions: this.client.canControl && mine
+          ? [{ label: 'Regarder mon épisode à la place', run: () => { const src = this.adapter.source(this.tabUrl, this.tabTitle); if (src) this.client.setSource(src); } }]
+          : [],
+      };
+    }
     if (s.kind === 'youtube' || s.kind === 'file') {
       text = `Le salon regarde « ${title} » sur le site Mellon.`;
       actions.push({ label: 'Ouvrir le salon', primary: true, href: this.roomUrl });
