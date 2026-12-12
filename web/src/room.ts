@@ -12,7 +12,8 @@ import type { Player } from './core/player.ts';
 import { SyncEngine } from './core/sync-engine.ts';
 import { Html5Player } from './players/html5.ts';
 import { YouTubePlayer } from './players/youtube.ts';
-import { $, extractRoomCode, hueFor, formatSize, formatTime, h, linkify, randomId, store, toast } from './ui.ts';
+import { currentNick, setNick, syncNick } from './nickname.ts';
+import { $, cleanNick, extractRoomCode, hueFor, formatSize, formatTime, h, linkify, randomId, store, toast } from './ui.ts';
 import { parseYouTube } from './youtube-url.ts';
 
 const code = extractRoomCode(location.pathname) ?? '';
@@ -46,6 +47,12 @@ main().catch((err) => fatal(err instanceof Error ? err.message : String(err)));
 async function main(): Promise<void> {
   $('room-code').textContent = code;
   document.title = `${code} · Mellon`;
+  setupNameDialog();
+  // Pseudo changé ailleurs (autre onglet, extension) : on le prend, même en plein salon.
+  syncNick((name) => {
+    if (client) applyName(name);
+    else if (!nameEdited) $<HTMLInputElement>('name-input').value = name;
+  });
 
   const res = code ? await fetch(`/api/rooms/${code}`) : null;
   if (!res || res.status === 404) return fatal("Ce salon n'existe pas (ou plus). Les salons vides disparaissent au bout de quelques minutes.");
@@ -94,21 +101,56 @@ async function main(): Promise<void> {
   setInterval(renderBanner, 1000); // compte à rebours de l'attente
 }
 
-function askName(present: number): Promise<string> {
+// ------------------------------------------------------------------ pseudo
+
+/** Que faire du pseudo validé dans le dialogue (entrée dans le salon, ou changement). */
+let onNameChosen: ((name: string) => void) | null = null;
+/** Le dialogue d'entrée est obligatoire ; celui de changement peut être annulé. */
+let nameRequired = true;
+/** L'utilisateur a commencé à taper : on n'écrase plus le champ avec le pseudo de l'extension. */
+let nameEdited = false;
+
+function setupNameDialog(): void {
   const dialog = $<HTMLDialogElement>('name-dialog');
   const input = $<HTMLInputElement>('name-input');
-  input.value = store.get('mellon.name') ?? '';
-  $('name-hint').textContent = present === 0 ? 'Tu es le premier arrivé.' : present === 1 ? 'Une personne est déjà là.' : `${present} personnes sont déjà là.`;
-  dialog.addEventListener('cancel', (e) => e.preventDefault()); // Échap ne ferme pas
-  dialog.showModal();
-  return new Promise((resolve) => {
-    $('name-form').addEventListener('submit', () => {
-      const name = input.value.replace(/\s+/g, ' ').trim().slice(0, 24);
-      if (!name) return;
-      store.set('mellon.name', name);
-      resolve(name);
-    });
+  dialog.addEventListener('cancel', (e) => { if (nameRequired) e.preventDefault(); }); // Échap
+  input.addEventListener('input', () => { nameEdited = true; });
+  $('name-cancel').addEventListener('click', () => dialog.close());
+  $('name-form').addEventListener('submit', (e) => {
+    const name = cleanNick(input.value);
+    if (!name) {
+      e.preventDefault(); // que des espaces : le dialogue reste ouvert
+      input.value = '';
+      return;
+    }
+    setNick(name);
+    onNameChosen?.(name);
   });
+}
+
+function askName(present: number): Promise<string> {
+  $<HTMLInputElement>('name-input').value = currentNick()?.name ?? '';
+  $('name-hint').textContent = present === 0 ? 'Tu es le premier arrivé.' : present === 1 ? 'Une personne est déjà là.' : `${present} personnes sont déjà là.`;
+  $<HTMLDialogElement>('name-dialog').showModal();
+  return new Promise((resolve) => { onNameChosen = resolve; });
+}
+
+function openRenameDialog(): void {
+  nameRequired = false;
+  onNameChosen = applyName;
+  $('name-title').textContent = 'Changer de pseudo';
+  $('name-hint').textContent = 'Il change aussi dans l’extension Mellon et dans tes autres onglets.';
+  $('name-submit').textContent = 'Valider';
+  $('name-cancel').hidden = false;
+  const input = $<HTMLInputElement>('name-input');
+  input.value = myName;
+  $<HTMLDialogElement>('name-dialog').showModal();
+  input.select();
+}
+
+function applyName(name: string): void {
+  myName = name;
+  client.rename(name);
 }
 
 // ------------------------------------------------------------------ état du salon
@@ -241,6 +283,12 @@ function memberItem(m: MemberInfo, amHost: boolean): HTMLLIElement {
       h('span', { class: 'member-name' }, m.name, me ? h('span', { class: 'you' }, ' (toi)') : null),
       h('span', { class: 'member-status' }, h('span', { class: `dot ${m.connected ? m.status : 'offline'}` }), statusText)),
     m.isHost ? h('span', { class: 'tag', title: 'Hôte du salon' }, 'hôte') : null,
+    me
+      ? h('button', {
+          class: 'icon-btn rename', type: 'button', title: 'Changer de pseudo', 'aria-label': 'Changer de pseudo',
+          onclick: openRenameDialog,
+        }, '✎')
+      : null,
     amHost && !me && m.connected
       ? h('button', {
           class: 'icon-btn', type: 'button', title: `Passer la main à ${m.name}`, 'aria-label': `Passer la main à ${m.name}`,

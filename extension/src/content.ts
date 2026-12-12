@@ -22,6 +22,7 @@ import { adapterFor } from './adapters/index.ts';
 import type { Adapter } from './adapters/base.ts';
 import { ext } from './api.ts';
 import type { Binding, CtlDown, CtlUp } from './messages.ts';
+import { getNick, onNickChange, setNick } from './nickname.ts';
 import { Overlay, type Notice } from './overlay.ts';
 import { PortSocket } from './port-socket.ts';
 
@@ -118,6 +119,7 @@ class Session {
   private autoplayBlocked = false;
   private fatal: { message: string; code: string } | null = null;
   private readonly roomUrl: string;
+  private readonly offNick: () => void;
 
   constructor(binding: Binding, private readonly adapter: Adapter, private readonly onLeave: () => void) {
     this.roomUrl = `${binding.server}/r/${binding.room}`;
@@ -141,6 +143,9 @@ class Session {
       roomCode: binding.room,
       roomUrl: this.roomUrl,
       onChat: (text) => this.client.chat(text),
+      // Passe par le stockage de l'extension : le site, le popup et les autres onglets suivent,
+      // et cette session-ci se renomme via onNickChange ci-dessous.
+      onRename: (name) => void setNick(name),
       onLeave: () => this.onLeave(),
     });
     this.client.on('history', (msgs) => this.overlay.setHistory(msgs));
@@ -148,6 +153,10 @@ class Session {
     this.client.on('notice', (msg) => this.overlay.toast(msg));
     this.client.on('connection', () => this.render());
     this.client.on('fatal', (message, code) => { this.fatal = { message, code }; this.engine.detach(); this.render(); });
+    // Un seul pseudo partout : celui de l'extension prime sur celui de la liaison (qui
+    // date de l'ouverture de l'onglet), et on suit ses changements.
+    this.offNick = onNickChange((n) => this.client.rename(n.name));
+    void getNick().then((n) => { if (n) this.client.rename(n.name); });
     this.client.connect();
   }
 
@@ -319,6 +328,7 @@ class Session {
   }
 
   stop(): void {
+    this.offNick();
     this.client.close();
     this.engine.destroy();
     this.player?.destroy();

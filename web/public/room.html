@@ -67,13 +67,14 @@
   <dialog class="dialog" id="name-dialog">
     <form method="dialog" id="name-form">
       <svg class="hero-star small" viewBox="0 0 32 32" aria-hidden="true"><use href="/star.svg#star"/></svg>
-      <h2>Entrer dans le salon</h2>
+      <h2 id="name-title">Entrer dans le salon</h2>
       <p class="muted" id="name-hint"></p>
       <label class="field">
         <span>Ton pseudo</span>
         <input id="name-input" maxlength="24" required autocomplete="nickname">
       </label>
-      <button class="btn primary" type="submit">Entrer</button>
+      <button class="btn primary" type="submit" id="name-submit">Entrer</button>
+      <button class="btn" type="button" id="name-cancel" hidden>Annuler</button>
     </form>
   </dialog>
 
