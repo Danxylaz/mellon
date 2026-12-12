@@ -1,0 +1,27 @@
+{
+  "name": "mellon",
+  "version": "0.1.0",
+  "description": "Mellon — watch party : lecture synchronisée et chat",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --dev",
+    "start": "node --enable-source-maps dist/server/main.js",
+    "typecheck": "tsc -p .",
+    "test": "node scripts/build.mjs --test && node --enable-source-maps --test 'dist/test/*.test.js'"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}
