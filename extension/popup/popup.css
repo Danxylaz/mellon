@@ -19,3 +19,4 @@ code { font: 13px ui-monospace, monospace; letter-spacing: .06em; color: var(--a
 .status { display: flex; align-items: baseline; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; flex: none; align-self: center; }
 .dot.on { background: #3fb950; box-shadow: 0 0 6px #3fb950; }
+.session { display: grid; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }

@@ -4,18 +4,23 @@
  * Rôle volontairement réduit :
  *  1. retenir quel onglet est relié à quel salon (storage.session : survit au
  *     redémarrage du service worker, s'efface à la fermeture du navigateur) ;
- *  2. relayer le WebSocket vers le serveur Mellon pour les scripts de contenu.
- *     Pourquoi pas directement depuis la page Netflix ? Parce que la page impose sa
- *     propre politique de sécurité (CSP), qui peut interdire les connexions vers
- *     d'autres domaines. Le service worker, lui, n'est pas soumis à la CSP du site ;
+ *  2. tenir LA connexion au serveur Mellon, une par place dans un salon, partagée par
+ *     la page du salon et les onglets des plateformes (hub.ts) : connecté sur le site =
+ *     connecté dans l'extension. Pourquoi pas directement depuis la page Netflix ? Parce
+ *     que la page impose sa propre politique de sécurité (CSP), qui peut interdire les
+ *     connexions vers d'autres domaines. Le service worker, lui, n'y est pas soumis ;
  *  3. décider quel cadre (frame) d'un onglet porte la session : sur Crunchyroll la
  *     vidéo est dans une iframe, et il ne faut qu'UN membre par onglet.
  *
  * Toute la logique de synchronisation tourne dans le script de contenu, à côté de
  * la vidéo : c'est là que la latence compte.
  */
-import { ext } from './api.ts';
-import type { Binding, CtlDown, CtlUp, Request, TabState, WsDown, WsUp } from './messages.ts';
+import { contentIdFromUrl, platformOfHost } from '../../shared/platforms.ts';
+import { randomId } from '../../web/src/ui.ts';
+import { DEFAULT_SERVER, ext } from './api.ts';
+import type { SocketLike } from '../../web/src/core/client.ts';
+import { Hub, type HubPeer } from './hub.ts';
+import type { Binding, CtlDown, CtlUp, LobbyState, Request, Session, TabState, WsDown, WsUp } from './messages.ts';
 
 type Port = chrome.runtime.Port;
 
@@ -26,9 +31,24 @@ async function getBinding(tabId: number): Promise<Binding | null> {
   return (r[key(tabId)] as Binding | undefined) ?? null;
 }
 
-async function setBinding(tabId: number, b: Binding | null): Promise<void> {
-  if (b) await ext.storage.session.set({ [key(tabId)]: b });
-  else await ext.storage.session.remove(key(tabId));
+/** L'onglet a quitté son salon : il ne le rejoint plus tout seul (voir content.ts, lobby). */
+const leftKey = (tabId: number) => `left:${tabId}`;
+const autonavKey = (tabId: number) => `nav:${tabId}`;
+
+const roomId = (b: Pick<Binding, 'server' | 'room'>) => `${b.server}|${b.room}`;
+
+/** `left` : l'onglet quitte ce salon de lui-même (il ne le rejoindra plus tout seul). */
+async function setBinding(tabId: number, b: Binding | null, left = false): Promise<void> {
+  const prev = await getBinding(tabId);
+  // Nouveau salon (ou plus de salon) : l'emmener sur le bon épisode redevient possible.
+  if (!b || !prev || roomId(prev) !== roomId(b)) await ext.storage.session.remove(autonavKey(tabId));
+  if (b) {
+    await ext.storage.session.set({ [key(tabId)]: b });
+    await ext.storage.session.remove(leftKey(tabId));
+  } else {
+    await ext.storage.session.remove(key(tabId));
+    if (left && prev) await ext.storage.session.set({ [leftKey(tabId)]: roomId(prev) });
+  }
   const tab = await ext.tabs.get(tabId).catch(() => null);
   for (const p of ctlPorts.get(tabId) ?? []) send(p, { t: 'binding', binding: b, tabUrl: tab?.url ?? '', tabTitle: tab?.title ?? '' });
 }
@@ -70,7 +90,7 @@ ext.runtime.onConnect.addListener((port) => {
         if (owner?.port === port) owners.delete(tabId);
         break;
       case 'leave':
-        void setBinding(tabId, null);
+        void setBinding(tabId, null, true);
         break;
     }
   });
@@ -88,54 +108,96 @@ ext.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 
 ext.tabs.onRemoved.addListener((tabId) => {
-  void ext.storage.session.remove(key(tabId));
+  void ext.storage.session.remove([key(tabId), leftKey(tabId), autonavKey(tabId)]);
   ctlPorts.delete(tabId);
   owners.delete(tabId);
-  openSockets.delete(tabId);
 });
 
-// ------------------------------------------------------------------ pastille « connecté »
+// ------------------------------------------------------------------ connexions partagées (hubs)
 
-/** WebSockets ouverts vers le serveur, par onglet (normalement 0 ou 1). */
-const openSockets = new Map<number, number>();
+/**
+ * Une connexion au serveur par place dans un salon (serveur + salon + clientId), partagée
+ * par tous les onglets qui l'occupent : la page du salon (via bridge.ts) et les onglets
+ * des plateformes (via port-socket.ts). Voir hub.ts.
+ */
+const hubs = new Map<string, Hub>();
+/** Dernier pseudo choisi sur le site, par clientId (il prime sur celui des liaisons). */
+const preferredNames = new Map<string, string>();
 
-/** Pastille verte sur l'icône de l'onglet tant que son WebSocket est ouvert. */
-function socketCount(tabId: number, delta: 1 | -1): void {
-  const n = Math.max(0, (openSockets.get(tabId) ?? 0) + delta);
-  if (n) openSockets.set(tabId, n);
-  else openSockets.delete(tabId);
-  // Un badge d'un seul espace s'affiche comme une petite pastille de la couleur de fond.
-  void ext.action.setBadgeBackgroundColor({ tabId, color: '#3fb950' }).catch(() => {});
-  void ext.action.setBadgeText({ tabId, text: n ? ' ' : '' }).catch(() => {});
-  void ext.action.setTitle({ tabId, title: n ? 'Mellon · connecté' : 'Mellon' }).catch(() => {});
+const hubKey = (url: string, room: string, clientId: string) => `${url}|${room}|${clientId}`;
+const wsUrlOf = (server: string) => `${server.replace(/^http/, 'ws')}/ws`;
+const serverOf = (wsUrl: string) => new URL(wsUrl).origin.replace(/^ws/, 'http');
+
+function hubFor(url: string, room: string, clientId: string): Hub {
+  const key = hubKey(url, room, clientId);
+  let hub = hubs.get(key);
+  if (hub) return hub;
+  hub = new Hub(url, room, clientId, {
+    socket: (u) => new WebSocket(u) as unknown as SocketLike,
+    onChange: () => {
+      updateBadge();
+      // Le pseudo du salon sert de valeur par défaut dans le panneau des plateformes.
+      const name = hub!.info.connected ? hub!.info.name : '';
+      if (name) void ext.storage.local.set({ name });
+    },
+    onClose: () => { if (hubs.get(key) === hub) hubs.delete(key); },
+    preferredName: (id) => preferredNames.get(id),
+    rename: (id, name) => { preferredNames.set(id, name); void renameBindings(id, name); },
+    lingerMs: 5000,
+  });
+  hubs.set(key, hub);
+  return hub;
 }
 
-// ------------------------------------------------------------------ relais WebSocket
-
 function relay(port: Port): void {
-  let ws: WebSocket | null = null;
-  const tabId = port.sender?.tab?.id;
-  let counted = false;
-  const setOpen = (open: boolean) => {
-    if (tabId === undefined || open === counted) return;
-    counted = open;
-    socketCount(tabId, open ? 1 : -1);
-  };
+  let hub: Hub | null = null;
+  const peer: HubPeer = { post: (m) => send(port, m), close: () => port.disconnect() };
   port.onMessage.addListener((m: WsUp) => {
-    if (m.t === 'open' && !ws) {
+    if (m.t === 'open' && !hub) {
       // Seulement vers un serveur Mellon en ws(s):// sur /ws, jamais ailleurs.
       let url: URL;
       try { url = new URL(m.url); } catch { return port.disconnect(); }
-      if (!/^wss?:$/.test(url.protocol) || url.pathname !== '/ws') return port.disconnect();
-      ws = new WebSocket(url);
-      ws.onopen = () => { setOpen(true); send(port, { t: 'open' }); };
-      ws.onmessage = (ev) => send(port, { t: 'msg', data: String(ev.data) });
-      ws.onclose = () => { setOpen(false); send(port, { t: 'close' }); port.disconnect(); };
-    } else if (m.t === 'send' && ws?.readyState === WebSocket.OPEN) {
-      ws.send(m.data);
+      if (!/^wss?:$/.test(url.protocol) || url.pathname !== '/ws' || url.search) return port.disconnect();
+      const room = String(m.room ?? '').toUpperCase().slice(0, 16);
+      const clientId = String(m.clientId ?? '').slice(0, 64);
+      if (!room || !clientId) return port.disconnect();
+      hub = hubFor(url.href, room, clientId);
+      hub.attach(peer, m.rename ? cleanName(m.rename) : undefined);
+    } else if (m.t === 'send') {
+      hub?.fromPeer(peer, m.data);
     }
   });
-  port.onDisconnect.addListener(() => { setOpen(false); ws?.close(); });
+  port.onDisconnect.addListener(() => hub?.detach(peer));
+}
+
+/** Les onglets des plateformes reliés à cette place prennent le nouveau pseudo. */
+async function renameBindings(clientId: string, name: string): Promise<void> {
+  const all = await ext.storage.session.get(null);
+  for (const [k, v] of Object.entries(all)) {
+    const b = v as Binding;
+    if (k.startsWith('tab:') && b?.clientId === clientId && b.name !== name) await setBinding(Number(k.slice(4)), { ...b, name });
+  }
+}
+
+/** Pastille verte sur l'icône dès qu'on est connecté à un salon, quel que soit l'onglet. */
+function updateBadge(): void {
+  const live = [...hubs.values()].filter((h) => h.info.connected);
+  void ext.action.setBadgeBackgroundColor({ color: '#3fb950' }).catch(() => {});
+  // Un badge d'un seul espace s'affiche comme une petite pastille de la couleur de fond.
+  void ext.action.setBadgeText({ text: live.length ? ' ' : '' }).catch(() => {});
+  void ext.action.setTitle({ title: live.length ? `Mellon · connecté (${live.map((h) => h.room).join(', ')})` : 'Mellon' }).catch(() => {});
+}
+updateBadge(); // service worker (re)démarré : aucune connexion
+
+/** Places ouvertes en ce moment, pour le popup (« rejoindre en un clic ») et le site. */
+function sessions(): Session[] {
+  const out = new Map<string, Session>();
+  for (const h of hubs.values()) {
+    const i = h.info;
+    if (!i.name) continue;
+    out.set(`${i.url}|${i.room}`, { server: serverOf(i.url), room: i.room, name: i.name, clientId: i.clientId, hostToken: i.hostToken, connected: i.connected });
+  }
+  return [...out.values()];
 }
 
 // ------------------------------------------------------------------ requêtes ponctuelles
@@ -160,21 +222,103 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       return { ok: true };
     }
     case 'unbind':
-      await setBinding(msg.tabId, null);
+      await setBinding(msg.tabId, null, true);
       return { ok: true };
+    case 'lobby': {
+      // Script de contenu d'un onglet non relié : de quoi afficher le panneau « salon ».
+      const tabId = sender.tab?.id;
+      if (tabId === undefined) throw new Error('Refusé.');
+      const { name = '', lobbyCollapsed = false } = (await ext.storage.local.get(['name', 'lobbyCollapsed'])) as { name?: string; lobbyCollapsed?: boolean };
+      const left = ((await ext.storage.session.get(leftKey(tabId)))[leftKey(tabId)] as string | undefined) ?? null;
+      const state: LobbyState = { sessions: sessions().filter((x) => x.connected), left, name, collapsed: lobbyCollapsed };
+      return state;
+    }
+    case 'join': {
+      // Depuis le panneau d'une plateforme : rejoindre un salon dans CET onglet. Si ce
+      // navigateur a déjà une place dans ce salon, on la reprend (même membre).
+      const tabId = sender.tab?.id;
+      if (tabId === undefined) throw new Error('Refusé.');
+      const server = new URL(msg.server).origin;
+      const room = String(msg.room).toUpperCase();
+      const live = sessions().find((x) => x.server === server && x.room === room);
+      if (!live) {
+        const r = await fetch(`${server}/api/rooms/${room}`).catch(() => null);
+        if (!r) throw new Error('Serveur Mellon injoignable.');
+        if (r.status === 404) throw new Error("Ce salon n'existe pas (ou plus).");
+      }
+      const name = live?.name ?? cleanName(msg.name);
+      if (!name) throw new Error('Choisis un pseudo.');
+      await setBinding(tabId, { ...cleanBinding(live ?? { server, room, name, clientId: `ext-${randomId()}` }), auto: !!msg.auto });
+      if (!live) await ext.storage.local.set({ name });
+      return { ok: true };
+    }
+    case 'create': {
+      const tabId = sender.tab?.id;
+      if (tabId === undefined) throw new Error('Refusé.');
+      const name = cleanName(msg.name);
+      if (!name) throw new Error('Choisis un pseudo.');
+      const r = await fetch(`${DEFAULT_SERVER}/api/rooms`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'host' }),
+      }).catch(() => null);
+      if (!r) throw new Error('Serveur Mellon injoignable.');
+      const body = (await r.json().catch(() => ({}))) as { code?: string; hostToken?: string; error?: string };
+      if (!r.ok || !body.code) throw new Error(body.error ?? 'Impossible de créer le salon.');
+      await setBinding(tabId, cleanBinding({ server: DEFAULT_SERVER, room: body.code, name, clientId: `ext-${randomId()}`, hostToken: body.hostToken }));
+      await ext.storage.local.set({ name });
+      return { ok: true, room: body.code };
+    }
+    case 'navigate': {
+      // Le salon regarde un autre épisode sur cette plateforme : on y emmène l'onglet.
+      // Une seule fois par contenu et par onglet (pas de va-et-vient si la plateforme
+      // redirige ailleurs).
+      // Le lien vient du salon (choisi par l'hôte) : on ne le suit que s'il reste sur le
+      // MÊME site que l'onglet et qu'il mène bien au contenu annoncé. Sinon un hôte
+      // malveillant pourrait envoyer les onglets des invités n'importe où.
+      const tabId = sender.tab?.id;
+      if (tabId === undefined || !sender.tab?.url) throw new Error('Refusé.');
+      const url = new URL(msg.url);
+      const kind = platformOfHost(url.hostname);
+      const cid = kind ? contentIdFromUrl(kind, url.href) : null;
+      const key = String(msg.key);
+      if (url.protocol !== 'https:' || url.hostname !== new URL(sender.tab.url).hostname || !cid || (key !== cid && !key.startsWith(`${cid}:`))) {
+        throw new Error('Lien refusé.');
+      }
+      const done = (await ext.storage.session.get(autonavKey(tabId)))[autonavKey(tabId)];
+      if (done === key) return { ok: false };
+      await ext.storage.session.set({ [autonavKey(tabId)]: key });
+      await ext.tabs.update(tabId, { url: url.href });
+      return { ok: true };
+    }
     case 'tabState': {
       const owner = owners.get(msg.tabId);
+      const binding = await getBinding(msg.tabId);
       const state: TabState = {
-        binding: await getBinding(msg.tabId),
+        binding,
         active: !!owner,
         injected: (ctlPorts.get(msg.tabId)?.size ?? 0) > 0,
         adapter: owner?.adapter ?? null,
-        connected: (openSockets.get(msg.tabId) ?? 0) > 0,
+        connected: !!binding && !!hubs.get(hubKey(new URL(wsUrlOf(binding.server)).href, binding.room, binding.clientId))?.info.connected,
+        sessions: sessions(),
       };
       return state;
     }
+    case 'session': {
+      // Depuis la page d'un salon (pont du site) : y a-t-il déjà une place ouverte pour ce
+      // salon dans ce navigateur ? Le site la reprend au lieu d'en créer une autre.
+      if (!sender.tab || !sender.url) throw new Error('Refusé.');
+      const server = new URL(sender.url).origin;
+      const room = String(msg.room).toUpperCase();
+      const live = sessions().find((x) => x.server === server && x.room === room);
+      if (live) return live;
+      // Pas de connexion en ce moment, mais un onglet de plateforme relié à ce salon.
+      const all = await ext.storage.session.get(null);
+      const b = Object.entries(all).find(([k, v]) => k.startsWith('tab:') && (v as Binding).server === server && (v as Binding).room === room)?.[1] as Binding | undefined;
+      return b ? { ...b, name: preferredNames.get(b.clientId) ?? b.name, connected: false } satisfies Session : null;
+    }
   }
 }
+
+const cleanName = (n: unknown) => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 24);
 
 /** On ne garde que les champs attendus, et le serveur doit être celui du site appelant. */
 function cleanBinding(b: Binding, fromUrl?: string): Binding {
@@ -182,6 +326,7 @@ function cleanBinding(b: Binding, fromUrl?: string): Binding {
   return {
     server, room: String(b.room).slice(0, 16), name: String(b.name).slice(0, 40),
     clientId: String(b.clientId).slice(0, 64), hostToken: b.hostToken ? String(b.hostToken).slice(0, 128) : undefined,
+    auto: b.auto ? true : undefined,
   };
 }
 

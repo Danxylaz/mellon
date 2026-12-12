@@ -7,7 +7,8 @@
  */
 import { PLATFORM_LABEL, parsePlatformUrl } from '../../shared/platforms.ts';
 import type { ChatMessage, MediaSource, MemberInfo, MemberStatus, RoomChangeCause, RoomSnapshot } from '../../shared/protocol.ts';
-import { MellonClient } from './core/client.ts';
+import { MellonClient, type SocketLike } from './core/client.ts';
+import { ExtensionSocket, extensionSession, hasExtensionHub } from './core/extension.ts';
 import type { Player } from './core/player.ts';
 import { SyncEngine } from './core/sync-engine.ts';
 import { Html5Player } from './players/html5.ts';
@@ -55,16 +56,34 @@ async function main(): Promise<void> {
   // navigateur (on peut le changer avec le bouton ✎ à côté de son nom). Sans ce clic, le
   // navigateur peut refuser de lancer la vidéo avec le son : le bouton « Rejoindre la
   // lecture » s'affiche alors (voir onAutoplayBlocked).
-  const saved = cleanName(store.get('mellon.name') ?? '');
+  //
+  // Avec l'extension, on reprend la place déjà ouverte dans ce navigateur pour ce salon
+  // (onglet Netflix relié…) : même membre, même pseudo, et une seule connexion partagée.
+  // Exception : juste après un changement de pseudo (✎), c'est le nouveau qui compte.
+  const renamed = store.get('mellon.renamed', true) === '1';
+  store.set('mellon.renamed', '', true);
+  const existing = await extensionSession(code);
+  const saved = cleanName((renamed ? null : existing?.name) ?? store.get('mellon.name') ?? '');
   const name = saved || await askName(info.members);
   myName = name;
 
-  let clientId = store.get('mellon.clientId', true);
-  if (!clientId) store.set('mellon.clientId', (clientId = randomId()), true);
+  let clientId = existing?.clientId ?? store.get('mellon.clientId', true);
+  if (!clientId) clientId = randomId();
+  store.set('mellon.clientId', clientId, true);
   myClientId = clientId;
+  if (existing?.hostToken && !store.get(`mellon.host.${code}`)) store.set(`mellon.host.${code}`, existing.hostToken);
 
+  // Si l'extension cesse de répondre (rechargée, désactivée), on se connecte seul.
+  let viaExtension = hasExtensionHub();
+  let rename = renamed ? name : undefined; // transmis une seule fois, à la première connexion
   client = new MellonClient({
     url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
+    socket: (url) => {
+      if (!viaExtension) return new WebSocket(url) as unknown as SocketLike;
+      const sock = new ExtensionSocket(code, clientId, () => { viaExtension = false; }, rename);
+      rename = undefined;
+      return sock;
+    },
     room: code,
     name,
     clientId,
@@ -135,7 +154,9 @@ function changeName(): void {
     const name = cleanName(input.value);
     if (!name) return;
     store.set('mellon.name', name);
-    if (name !== myName) location.reload();
+    if (name === myName) return;
+    store.set('mellon.renamed', '1', true);
+    location.reload();
   };
   form.addEventListener('submit', onSubmit, { once: true });
   // Ici on peut annuler (Échap) : on garde l'ancien pseudo.

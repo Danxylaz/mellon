@@ -39,7 +39,7 @@ const STATUS_LABEL: Record<MemberStatus, string> = {
 
 const STAR = 'M16 1.5l2.2 9.2 8.1-4.9-4.9 8.1 9.2 2.1-9.2 2.2 4.9 8.1-8.1-4.9L16 30.5l-2.2-9.1-8.1 4.9 4.9-8.1L1.5 16l9.1-2.1-4.9-8.1 8.1 4.9z';
 
-function star(): SVGSVGElement {
+export function star(): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 32 32');
@@ -52,7 +52,7 @@ function star(): SVGSVGElement {
 }
 
 /** Icône au trait (style « Feather »), pour ne pas dépendre des polices de la page. */
-function icon(d: string): SVGSVGElement {
+export function icon(d: string): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -62,6 +62,21 @@ function icon(d: string): SVGSVGElement {
   path.setAttribute('d', d);
   svg.append(path);
   return svg;
+}
+
+/** Dans l'élément plein écran s'il y en a un (et si on peut y ajouter un enfant), sinon dans la page. */
+export function placeHost(host: HTMLElement): void {
+  const fs = document.fullscreenElement;
+  const parent = fs && !(fs instanceof HTMLVideoElement) && !(fs instanceof HTMLIFrameElement) ? fs : document.documentElement;
+  if (host.parentNode !== parent) parent.append(host);
+}
+
+/** Les touches tapées dans le panneau ne doivent pas atteindre la page (Espace = pause…). Rend la fonction de nettoyage. */
+export function isolateKeyboard(host: HTMLElement): () => void {
+  const stop = (e: Event) => { if (e.composedPath().includes(host)) e.stopImmediatePropagation(); };
+  const types = ['keydown', 'keyup', 'keypress'];
+  for (const type of types) window.addEventListener(type, stop, true);
+  return () => { for (const type of types) window.removeEventListener(type, stop, true); };
 }
 
 export class Overlay {
@@ -134,20 +149,9 @@ export class Overlay {
     this.cleanup.push(() => document.removeEventListener('fullscreenchange', onFs));
   }
 
-  /** Dans l'élément plein écran s'il y en a un (et si on peut y ajouter un enfant), sinon dans la page. */
-  private place(): void {
-    const fs = document.fullscreenElement;
-    const parent = fs && !(fs instanceof HTMLVideoElement) && !(fs instanceof HTMLIFrameElement) ? fs : document.documentElement;
-    if (this.host.parentNode !== parent) parent.append(this.host);
-  }
+  private place(): void { placeHost(this.host); }
 
-  private isolateKeyboard(): void {
-    const stop = (e: Event) => { if (e.composedPath().includes(this.host)) e.stopImmediatePropagation(); };
-    for (const type of ['keydown', 'keyup', 'keypress']) {
-      window.addEventListener(type, stop, true);
-      this.cleanup.push(() => window.removeEventListener(type, stop, true));
-    }
-  }
+  private isolateKeyboard(): void { this.cleanup.push(isolateKeyboard(this.host)); }
 
   private setCollapsed(c: boolean): void {
     this.collapsed = c;

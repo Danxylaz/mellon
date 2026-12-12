@@ -1,32 +1,89 @@
 /**
  * Pont entre le site Mellon et l'extension (script de contenu sur les pages du site).
  *
- *  - Signale sa présence : <html data-mellon-extension="0.2.0">. Le site affiche alors
- *    « Ouvrir sur Netflix » au lieu de « Installer l'extension ».
+ *  - Signale sa présence : <html data-mellon-extension="0.2.0" data-mellon-hub="1">. Le
+ *    site affiche alors « Ouvrir sur Netflix » au lieu de « Installer l'extension », et
+ *    passe par l'extension pour se connecter (voir web/src/core/extension.ts).
  *  - Relaie la demande « ouvre cette plateforme, reliée à ce salon » au service worker.
+ *  - Relaie les sockets virtuels du site vers le service worker : la page du salon et
+ *    les onglets des plateformes partagent ainsi la même connexion (voir hub.ts).
+ *  - Répond à « ai-je déjà une place dans ce salon ? » (même pseudo, même membre).
  *
  * Le site ne peut pas appeler l'extension directement : il poste un message sur sa
  * propre fenêtre, que ce script (qui partage le DOM) écoute. On vérifie que le message
  * vient bien de cette page, pas d'une iframe ou d'un autre site.
  */
 import { ext } from './api.ts';
-import type { Binding } from './messages.ts';
+import type { Binding, Request, WsDown, WsUp } from './messages.ts';
 
 document.documentElement.dataset.mellonExtension = ext.runtime.getManifest().version;
+document.documentElement.dataset.mellonHub = '1';
 
-interface OpenMsg {
-  source: 'mellon-site';
-  type: 'open';
-  url: string;
-  binding: Binding;
-}
+type SiteMsg =
+  | { type: 'open'; url: string; binding: Binding }
+  | { type: 'session'; reqId: string; room: string }
+  | { type: 'hub-open'; id: string; room: string; clientId: string; rename?: string }
+  | { type: 'hub-send'; id: string; data: string }
+  | { type: 'hub-close'; id: string };
 
-window.addEventListener('message', (e: MessageEvent<OpenMsg>) => {
+const reply = (m: Record<string, unknown>) => window.postMessage({ source: 'mellon-extension', ...m }, location.origin);
+const ask = (m: Request) => ext.runtime.sendMessage(m) as Promise<unknown>;
+
+/** Sockets virtuels ouverts par la page, par identifiant. */
+const sockets = new Map<string, chrome.runtime.Port>();
+
+window.addEventListener('message', (e: MessageEvent<SiteMsg & { source?: string }>) => {
   if (e.source !== window || e.origin !== location.origin) return;
   const m = e.data;
-  if (!m || m.source !== 'mellon-site' || m.type !== 'open' || typeof m.url !== 'string') return;
-  void ext.runtime.sendMessage({ t: 'open', url: m.url, binding: { ...m.binding, server: location.origin } })
-    .then((r: { error?: string } | undefined) => {
-      window.postMessage({ source: 'mellon-extension', type: 'opened', ok: !r?.error, error: r?.error }, location.origin);
-    });
+  if (!m || m.source !== 'mellon-site' || typeof m.type !== 'string') return;
+  switch (m.type) {
+    case 'open':
+      if (typeof m.url !== 'string') return;
+      void ask({ t: 'open', url: m.url, binding: { ...m.binding, server: location.origin } })
+        .then((r) => {
+          const err = (r as { error?: string } | undefined)?.error;
+          reply({ type: 'opened', ok: !err, error: err });
+        });
+      return;
+    case 'session':
+      void ask({ t: 'session', room: String(m.room) })
+        .then((session) => reply({ type: 'session', reqId: m.reqId, session: (session as { error?: string } | null)?.error ? null : session }))
+        .catch(() => reply({ type: 'session', reqId: m.reqId, session: null }));
+      return;
+    case 'hub-open':
+      return openSocket(String(m.id), String(m.room), String(m.clientId), typeof m.rename === 'string' ? m.rename : undefined);
+    case 'hub-send':
+      try { sockets.get(m.id)?.postMessage({ t: 'send', data: String(m.data) } satisfies WsUp); } catch { /* port fermé */ }
+      return;
+    case 'hub-close':
+      sockets.get(m.id)?.disconnect();
+      sockets.delete(m.id);
+      return;
+  }
 });
+
+function openSocket(id: string, room: string, clientId: string, rename?: string): void {
+  if (sockets.has(id)) return;
+  let port: chrome.runtime.Port;
+  try {
+    port = ext.runtime.connect({ name: 'ws' });
+  } catch {
+    // Extension rechargée ou désactivée : ce script est orphelin. Le site se connectera seul.
+    delete document.documentElement.dataset.mellonHub;
+    return reply({ type: 'hub-close', id, dead: true });
+  }
+  sockets.set(id, port);
+  port.onMessage.addListener((m: WsDown) => {
+    if (m.t === 'open') reply({ type: 'hub-open', id });
+    else if (m.t === 'msg') reply({ type: 'hub-msg', id, data: m.data });
+    else reply({ type: 'hub-close', id });
+  });
+  port.onDisconnect.addListener(() => {
+    if (sockets.get(id) !== port) return;
+    sockets.delete(id);
+    reply({ type: 'hub-close', id });
+  });
+  // Le serveur est toujours celui du site qui demande, quoi qu'en dise la page.
+  const url = `${location.origin.replace(/^http/, 'ws')}/ws`;
+  port.postMessage({ t: 'open', url, room, clientId, rename } satisfies WsUp);
+}

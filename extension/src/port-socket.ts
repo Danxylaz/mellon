@@ -1,6 +1,7 @@
 /**
- * Un « WebSocket » qui passe par le service worker (voir background.ts, relay()).
- * Il a la même forme qu'un vrai : MellonClient l'utilise sans savoir la différence.
+ * Un « WebSocket » qui passe par le service worker : il se branche sur la connexion
+ * partagée de la place (room + clientId), voir hub.ts. Il a la même forme qu'un vrai :
+ * MellonClient l'utilise sans savoir la différence.
  */
 import type { SocketLike } from '../../web/src/core/client.ts';
 import { ext } from './api.ts';
@@ -13,7 +14,7 @@ export class PortSocket implements SocketLike {
   onclose: (() => void) | null = null;
   private port: chrome.runtime.Port | null;
 
-  constructor(url: string) {
+  constructor(url: string, room: string, clientId: string) {
     this.port = ext.runtime.connect({ name: 'ws' });
     this.port.onMessage.addListener((m: WsDown) => {
       if (m.t === 'open') { this.readyState = 1; this.onopen?.(); }
@@ -22,7 +23,7 @@ export class PortSocket implements SocketLike {
     });
     // Service worker arrêté, extension rechargée… : comme une coupure réseau.
     this.port.onDisconnect.addListener(() => this.finish());
-    this.post({ t: 'open', url });
+    this.post({ t: 'open', url, room, clientId });
   }
 
   send(data: string): void { this.post({ t: 'send', data }); }

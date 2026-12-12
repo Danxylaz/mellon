@@ -6,10 +6,10 @@
  * on injecte l'adaptateur générique.
  */
 import { platformOfHost } from '../../shared/platforms.ts';
-import { ROOM_CODE_RE } from '../../shared/protocol.ts';
 import { h, randomId } from '../../web/src/ui.ts';
-import { DEFAULT_SERVER, ext } from './api.ts';
+import { ext } from './api.ts';
 import type { Binding, Request, TabState } from './messages.ts';
+import { parseRoom } from './room-link.ts';
 
 const main = document.getElementById('main')!;
 const ask = <T>(m: Request) => ext.runtime.sendMessage(m) as Promise<T>;
@@ -56,15 +56,11 @@ async function render(): Promise<void> {
       const nick = nameInput.value.replace(/\s+/g, ' ').trim();
       if (!parsed) return showError('Code de salon invalide (6 caractères, ou le lien complet).');
       if (!nick) return showError('Choisis un pseudo.');
-      const binding: Binding = { ...parsed, name: nick, clientId: `ext-${randomId()}` };
-      // Firefox n'accepte permissions.request() que directement dans le gestionnaire du
-      // clic : on l'appelle donc AVANT tout « await ».
-      if (!known) {
-        if (!(await activate(tabId, url, binding))) return;
-      } else {
-        await ask({ t: 'bind', tabId, binding, inject: false });
-      }
-      await ext.storage.local.set({ name: nick });
+      // Déjà une place dans ce salon (sur le site, un autre onglet) : on la reprend.
+      const same = state.sessions.find((x) => x.server === parsed.server && x.room === parsed.room);
+      const binding: Binding = same ? toBinding(same) : { ...parsed, name: nick, clientId: `ext-${randomId()}` };
+      if (!(await link(binding))) return;
+      if (!same) await ext.storage.local.set({ name: nick });
       void render();
     },
   },
@@ -74,7 +70,21 @@ async function render(): Promise<void> {
   h('button', { class: 'primary', type: 'submit' }, 'Rejoindre le salon dans cet onglet'));
   form.style.cssText = 'display:grid;gap:10px';
 
+  // Firefox n'accepte permissions.request() que directement dans le gestionnaire du
+  // clic : activate() l'appelle donc AVANT tout autre « await ».
+  async function link(binding: Binding): Promise<boolean> {
+    if (!known) return activate(tabId, url, binding);
+    await ask({ t: 'bind', tabId, binding, inject: false });
+    return true;
+  }
+
+  // Connecté à un salon ailleurs (site, autre onglet) : un clic suffit, même place, même pseudo.
+  const live = state.sessions.filter((x) => x.connected).map((x) => h('div', { class: 'session' },
+    h('p', { class: 'status' }, h('span', { class: 'dot on', 'aria-hidden': 'true' }), 'Salon ', h('code', {}, x.room), ` · ${x.name}`),
+    h('button', { class: 'primary', onclick: async () => { if (await link(toBinding(x))) void render(); } }, 'Synchroniser cet onglet')));
+
   main.replaceChildren(
+    ...live,
     h('p', { class: 'muted' }, known
       ? 'Relie cet onglet à un salon : la lecture sera synchronisée avec les autres, chacun avec son propre compte.'
       : 'Site sans adaptateur dédié : Mellon synchronisera la première vidéo de la page.'),
@@ -86,18 +96,7 @@ async function render(): Promise<void> {
   }
 }
 
-/** « ABC123 » → serveur par défaut ; « https://exemple.org/r/ABC123 » → ce serveur-là. */
-function parseRoom(input: string): { server: string; room: string } | null {
-  const s = input.trim();
-  const code = s.toUpperCase();
-  if (ROOM_CODE_RE.test(code)) return { server: DEFAULT_SERVER, room: code };
-  try {
-    const u = new URL(s);
-    const m = /\/r\/([A-Za-z0-9]{6})\/?$/.exec(u.pathname);
-    if (m && ROOM_CODE_RE.test(m[1]!.toUpperCase()) && /^https?:$/.test(u.protocol)) return { server: u.origin, room: m[1]!.toUpperCase() };
-  } catch { /* pas un lien */ }
-  return null;
-}
+const toBinding = (x: Binding): Binding => ({ server: x.server, room: x.room, name: x.name, clientId: x.clientId, hostToken: x.hostToken });
 
 /**
  * Site générique : on demande la permission pour CE site (elle reste accordée, ce qui
