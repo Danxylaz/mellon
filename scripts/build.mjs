@@ -47,7 +47,7 @@ const configs = [
   },
   {
     ...common,
-    entryPoints: ['web/src/home.ts', 'web/src/room.ts'],
+    entryPoints: ['web/src/home.ts', 'web/src/room.ts', 'web/src/extension-page.ts'],
     outdir: 'dist/web/js',
     platform: 'browser',
     format: 'esm',
@@ -65,6 +65,7 @@ configs.push({
     content: 'extension/src/content.ts',
     bridge: 'extension/src/bridge.ts',
     'netflix-main': 'extension/src/main-world/netflix.ts',
+    'prime-main': 'extension/src/main-world/prime.ts',
     'popup/popup': 'extension/src/popup.ts',
   },
   outdir: 'dist/extension/_js',
@@ -118,6 +119,8 @@ function packageExtension() {
     writeFileSync(`${dir}/manifest.json`, JSON.stringify(manifest, null, 2) + '\n');
     writeFileSync(`dist/web/downloads/mellon-${target}.zip`, zipDir(dir));
   }
+  // Dernière version, annoncée par GET /api/extension (proposer la mise à jour).
+  writeFileSync('dist/web/downloads/version.json', JSON.stringify({ version: base.version }) + '\n');
 }
 
 /**

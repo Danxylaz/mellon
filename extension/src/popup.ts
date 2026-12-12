@@ -6,15 +6,30 @@
  * on injecte l'adaptateur générique.
  */
 import { platformOfHost } from '../../shared/platforms.ts';
-import { h, randomId } from '../../web/src/ui.ts';
-import { ext } from './api.ts';
-import type { Binding, Request, TabState } from './messages.ts';
+import { cleanNick, h, randomId } from '../../web/src/ui.ts';
+import { DEFAULT_SERVER, ext } from './api.ts';
+import type { Binding, Request, TabState, UpdateInfo } from './messages.ts';
+import { getNick, setNick } from './nickname.ts';
 import { parseRoom } from './room-link.ts';
 
 const main = document.getElementById('main')!;
 const ask = <T>(m: Request) => ext.runtime.sendMessage(m) as Promise<T>;
 
 void render();
+void showUpdate();
+
+/** Bandeau « mise à jour disponible » (serveur de l'onglet relié, sinon celui par défaut). */
+async function showUpdate(): Promise<void> {
+  const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
+  const state = tab?.id ? await ask<TabState>({ t: 'tabState', tabId: tab.id }).catch(() => null) : null;
+  const info = await ask<UpdateInfo | null>({ t: 'updateInfo', server: state?.binding?.server ?? DEFAULT_SERVER }).catch(() => null);
+  if (!info) return;
+  const box = document.getElementById('update')!;
+  box.replaceChildren(
+    h('p', {}, `Mise à jour disponible : Mellon ${info.latest} (installée : ${info.installed}).`),
+    h('button', { class: 'primary', onclick: () => void ext.tabs.create({ url: info.page }) }, 'Mettre à jour'));
+  box.hidden = false;
+}
 
 async function render(): Promise<void> {
   const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
@@ -25,14 +40,28 @@ async function render(): Promise<void> {
   const url = new URL(tab.url);
   const known = platformOfHost(url.hostname);
   const state = await ask<TabState>({ t: 'tabState', tabId });
+  const nick = await getNick();
 
   if (state.binding) {
     const b = state.binding;
     const status = state.active
       ? `Synchronisé (${state.adapter}).`
       : state.injected ? 'En attente de la vidéo : lance la lecture.' : 'Pas encore actif sur cette page.';
+    // Le pseudo est commun au site, au popup et aux panneaux : le changer ici renomme
+    // aussi dans les salons ouverts (le script de contenu suit storage.local).
+    const renameInput = h('input', { required: true, maxLength: 24, value: nick?.name ?? b.name, 'aria-label': 'Pseudo' });
+    const rename = h('form', {
+      class: 'row rename',
+      onsubmit: async (e: Event) => {
+        e.preventDefault();
+        const name = cleanNick(renameInput.value);
+        if (name && name !== nick?.name) await setNick(name);
+        void render();
+      },
+    }, renameInput, h('button', { type: 'submit' }, 'Renommer'));
     main.replaceChildren(
-      h('p', {}, 'Salon ', h('code', {}, b.room), ` · ${b.name}`),
+      h('p', {}, 'Salon ', h('code', {}, b.room)),
+      rename,
       h('p', { class: 'muted status' },
         h('span', { class: `dot${state.connected ? ' on' : ''}`, 'aria-hidden': 'true' }),
         `${state.connected ? 'Connecté au serveur' : 'Non connecté au serveur'} · ${status}`),
@@ -45,7 +74,7 @@ async function render(): Promise<void> {
     return;
   }
 
-  const { name = '' } = (await ext.storage.local.get('name')) as { name?: string };
+  const name = nick?.name ?? '';
   const roomInput = h('input', { placeholder: 'Code ou lien du salon', required: true, autocomplete: 'off' });
   const nameInput = h('input', { placeholder: 'Ton pseudo', required: true, maxLength: 24, value: name });
   const error = h('p', { class: 'error', hidden: true });
@@ -55,16 +84,16 @@ async function render(): Promise<void> {
       e.preventDefault();
       if (busy) return;
       const parsed = parseRoom(roomInput.value);
-      const nick = nameInput.value.replace(/\s+/g, ' ').trim();
+      const chosen = cleanNick(nameInput.value);
       if (!parsed) return showError('Code de salon invalide (6 caractères, ou le lien complet).');
-      if (!nick) return showError('Choisis un pseudo.');
+      if (!chosen) return showError('Choisis un pseudo.');
       // Déjà une place dans ce salon (sur le site, un autre onglet) : on la reprend.
       const same = state.sessions.find((x) => x.server === parsed.server && x.room === parsed.room);
-      const binding: Binding = same ? toBinding(same) : { ...parsed, name: nick, clientId: `ext-${randomId()}` };
+      const binding: Binding = same ? toBinding(same) : { ...parsed, name: chosen, clientId: `ext-${randomId()}` };
       busy = true;
       try {
-        if (!(await link(binding))) return;
-        if (!same) await ext.storage.local.set({ name: nick });
+        if (!(await link(binding))) return; // link() demande la permission avant tout « await »
+        if (chosen !== name) await setNick(chosen);
       } finally {
         busy = false;
       }

@@ -24,7 +24,9 @@
     <section>
       <h1>L'extension Mellon</h1>
       <p class="lead">Pour regarder <strong>Netflix, Prime Video, Crunchyroll, Disney+</strong> (et la plupart des sites de vidéo) ensemble. Chacun regarde avec <strong>son propre compte</strong> : Mellon ne diffuse aucune vidéo, il synchronise seulement lecture, pause et position, et affiche le chat par-dessus.</p>
-      <p class="ext-status ext-installed">✓ L'extension Mellon est installée dans ce navigateur.</p>
+      <p class="ext-status ext-installed" id="ext-installed">✓ L'extension Mellon est installée dans ce navigateur.</p>
+      <p class="ext-status ext-update" id="ext-update" role="status" hidden></p>
+      <p class="ext-status muted" id="ext-latest" hidden></p>
     </section>
 
     <section class="downloads">
@@ -52,6 +54,14 @@
     </section>
 
     <section>
+      <h2>Mettre à jour</h2>
+      <p>Installée hors des boutiques, l'extension ne se met pas à jour toute seule. Quand une version plus récente sort, Mellon le signale (icône Mellon, panneau sur la vidéo, et cette page).</p>
+      <ol class="steps">
+        <li><strong>Chrome, Edge…</strong> : télécharge le nouveau zip, remplace le contenu de ton dossier Mellon par celui du zip, puis clique ↻ sur la carte Mellon dans <code>chrome://extensions</code>. Recharge ensuite tes onglets de streaming.</li>
+        <li><strong>Firefox</strong> : dans <code>about:debugging#/runtime/this-firefox</code>, retire l'ancien module puis charge le nouveau zip.</li>
+      </ol>
+    </section>
+    <section>
       <h2>Comment ça marche</h2>
       <ol class="steps">
         <li>Sur Mellon, l'hôte ouvre un salon et colle le lien de l'épisode (ex. <code>https://www.netflix.com/watch/…</code>).</li>
@@ -71,5 +81,6 @@
   <footer class="footer">
     <p><a href="/">Retour à l'accueil</a></p>
   </footer>
+  <script type="module" src="/js/extension-page.js"></script>
 </body>
 </html>

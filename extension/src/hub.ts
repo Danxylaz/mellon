@@ -183,6 +183,17 @@ export class Hub {
         if (this.pings.size > 100) this.pings.delete(this.pings.keys().next().value!);
         return this.send(data);
       }
+      case 'rename': {
+        // Pseudo changé (synchronisé entre le site et l'extension) : c'est désormais celui
+        // de la place, repris aux prochaines connexions.
+        const name = typeof msg.name === 'string' ? msg.name.replace(/\s+/g, ' ').trim() : '';
+        if (name && this.hello && name !== this.hello.name) {
+          this.hello.name = name;
+          this.hooks.rename(this.clientId, name);
+          this.hooks.onChange();
+        }
+        return this.send(data);
+      }
       case 'status':
         state.status = { status: msg.status, contentId: msg.contentId, rank: rankOf(msg.status, msg.contentId), seq: ++this.statusSeq };
         return this.pushStatus();

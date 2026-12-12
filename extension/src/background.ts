@@ -17,11 +17,13 @@
  */
 import { contentIdFromUrl, platformOfHost } from '../../shared/platforms.ts';
 import { ROOM_CODE_RE } from '../../shared/protocol.ts';
+import { isOutdated, VERSION_RE, type ExtensionInfo } from '../../shared/version.ts';
 import { randomId } from '../../web/src/ui.ts';
 import { DEFAULT_SERVER, ext } from './api.ts';
 import type { SocketLike } from '../../web/src/core/client.ts';
 import { Hub, type HubPeer } from './hub.ts';
-import type { Binding, CtlDown, CtlUp, LobbyState, Request, Session, TabState, WsDown, WsUp } from './messages.ts';
+import { setNick } from './nickname.ts';
+import type { Binding, CtlDown, CtlUp, LobbyState, Request, Session, TabState, UpdateInfo, WsDown, WsUp } from './messages.ts';
 
 type Port = chrome.runtime.Port;
 
@@ -135,12 +137,9 @@ function hubFor(url: string, room: string, clientId: string): Hub {
   if (hub) return hub;
   hub = new Hub(url, room, clientId, {
     socket: (u) => new WebSocket(u) as unknown as SocketLike,
-    onChange: () => {
-      updateBadge();
-      // Le pseudo du salon sert de valeur par défaut dans le panneau des plateformes.
-      const name = hub!.info.connected ? hub!.info.name : '';
-      if (name) void ext.storage.local.set({ name });
-    },
+    // Le pseudo est celui de partout (storage.local, voir nickname.ts) : on n'y écrit pas
+    // celui d'une place, qui peut dater d'avant un renommage.
+    onChange: () => updateBadge(),
     onClose: () => { if (hubs.get(key) === hub) hubs.delete(key); },
     preferredName: (id) => preferredNames.get(id),
     rename: (id, name) => { preferredNames.set(id, name); void renameBindings(id, name); },
@@ -255,7 +254,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       const name = live?.name ?? cleanName(msg.name);
       if (!name) throw new Error('Choisis un pseudo.');
       await setBinding(tabId, { ...cleanBinding(live ?? { server, room, name, clientId: `ext-${randomId()}` }), auto: !!msg.auto });
-      if (!live) await ext.storage.local.set({ name });
+      if (!live) await setNick(name);
       return { ok: true };
     }
     case 'create': {
@@ -270,7 +269,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       const body = (await r.json().catch(() => ({}))) as { code?: string; hostToken?: string; error?: string };
       if (!r.ok || !body.code) throw new Error(body.error ?? 'Impossible de créer le salon.');
       await setBinding(tabId, cleanBinding({ server: DEFAULT_SERVER, room: body.code, name, clientId: `ext-${randomId()}`, hostToken: body.hostToken }));
-      await ext.storage.local.set({ name });
+      await setNick(name);
       return { ok: true, room: body.code };
     }
     case 'navigate': {
@@ -323,7 +322,35 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       const b = Object.entries(all).find(([k, v]) => k.startsWith('tab:') && (v as Binding).server === server && (v as Binding).room === room)?.[1] as Binding | undefined;
       return b ? { ...b, name: preferredNames.get(b.clientId) ?? b.name, connected: false } satisfies Session : null;
     }
+    case 'updateInfo':
+      return updateInfo(msg.server);
   }
+}
+
+// ------------------------------------------------------------------ mise à jour
+
+/** Dernière version annoncée, par serveur (30 min : inutile de redemander à chaque page). */
+const latestCache = new Map<string, { at: number; version: string | null }>();
+const UPDATE_TTL_MS = 30 * 60_000;
+
+async function updateInfo(server: string): Promise<UpdateInfo | null> {
+  let origin: string;
+  try { origin = new URL(server).origin; } catch { return null; }
+  if (!/^https?:/.test(origin)) return null;
+  let cached = latestCache.get(origin);
+  if (!cached || Date.now() - cached.at > UPDATE_TTL_MS) {
+    let version: string | null = null;
+    try {
+      const r = await fetch(`${origin}/api/extension`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      const info = (r.ok ? await r.json() : null) as Partial<ExtensionInfo> | null;
+      if (typeof info?.version === 'string' && VERSION_RE.test(info.version)) version = info.version;
+    } catch { /* serveur injoignable : on réessaiera plus tard */ }
+    latestCache.set(origin, (cached = { at: Date.now(), version }));
+  }
+  const installed = ext.runtime.getManifest().version;
+  return cached.version && isOutdated(installed, cached.version)
+    ? { installed, latest: cached.version, page: `${origin}/extension` }
+    : null;
 }
 
 const cleanName = (n: unknown) => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 24);

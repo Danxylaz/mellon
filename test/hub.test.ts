@@ -396,6 +396,23 @@ describe('hub : une place partagée par plusieurs onglets', () => {
     assert.equal(e.closed, 1);
   });
 
+  test('pseudo : un « rename » d’un onglet renomme la place, sans reconnexion', async () => {
+    const { code } = await createRoom('all');
+    const other = await RawClient.join(code, 'Gandalf');
+    const { hub, spies } = makeHub(code);
+    const a = new FakePeer(hub);
+    const b = new FakePeer(hub);
+    const w = await a.join('Sam');
+    await b.join('Sam');
+    b.send({ t: 'rename', name: 'Samsagace' });
+    await other.next<RoomMsg>((m) => m.t === 'room' && m.room.members.some((x) => x.id === w.you && x.name === 'Samsagace'), 0);
+    assert.equal(hub.info.name, 'Samsagace');
+    assert.deepEqual(spies.renames.at(-1), [hub.clientId, 'Samsagace']);
+    assert.equal(spies.closes, 0);
+    assert.equal(a.closed + b.closed, 0);
+    hub.close(); other.close();
+  });
+
   test('version : un onglet d’une autre version est refusé sans gêner les autres', async () => {
     const { code } = await createRoom('all');
     const { hub, spies } = makeHub(code);

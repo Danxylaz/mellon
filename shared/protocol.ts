@@ -136,6 +136,8 @@ export type ClientMessage =
    */
   | { t: 'title'; title: string }
   | { t: 'chat'; text: string }
+  /** Changer de pseudo en cours de route (synchronisé entre le site et l'extension). */
+  | { t: 'rename'; name: string }
   | { t: 'mode'; mode: ControlMode }
   | { t: 'forceResume' }
   | { t: 'transferHost'; to: string };

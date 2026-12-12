@@ -49,6 +49,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     }
     case 'chat':
       return isStr(m.text, 2000) ? { t: 'chat', text: m.text } : null;
+    case 'rename':
+      return isStr(m.name, 200) ? { t: 'rename', name: m.name } : null;
     case 'mode':
       return MODES.includes(m.mode as ControlMode) ? { t: 'mode', mode: m.mode as ControlMode } : null;
     case 'title':

@@ -13,8 +13,10 @@ import type { Player } from './core/player.ts';
 import { SyncEngine } from './core/sync-engine.ts';
 import { Html5Player } from './players/html5.ts';
 import { YouTubePlayer } from './players/youtube.ts';
-import { $, extractRoomCode, hueFor, formatSize, formatTime, h, linkify, randomId, store, toast } from './ui.ts';
+import { currentNick, setNick, syncNick } from './nickname.ts';
+import { $, cleanNick, extractRoomCode, hueFor, formatSize, formatTime, h, linkify, randomId, store, toast } from './ui.ts';
 import { parseYouTube } from './youtube-url.ts';
+import { isOutdated, type ExtensionInfo } from '../../shared/version.ts';
 
 const code = extractRoomCode(location.pathname) ?? '';
 const playerBox = $('player');
@@ -47,6 +49,12 @@ main().catch((err) => fatal(err instanceof Error ? err.message : String(err)));
 async function main(): Promise<void> {
   $('room-code').textContent = code;
   document.title = `${code} · Mellon`;
+  setupNameDialog();
+  // Pseudo changé ailleurs (autre onglet, extension) : on le prend, même en plein salon.
+  syncNick((name) => {
+    if (client) applyName(name);
+    else if (!nameEdited) $<HTMLInputElement>('name-input').value = name;
+  });
 
   const res = code ? await fetch(`/api/rooms/${code}`) : null;
   if (!res || res.status === 404) return fatal("Ce salon n'existe pas (ou plus). Les salons vides disparaissent au bout de quelques minutes.");
@@ -58,12 +66,11 @@ async function main(): Promise<void> {
   // lecture » s'affiche alors (voir onAutoplayBlocked).
   //
   // Avec l'extension, on reprend la place déjà ouverte dans ce navigateur pour ce salon
-  // (onglet Netflix relié…) : même membre, même pseudo, et une seule connexion partagée.
-  // Exception : juste après un changement de pseudo (✎), c'est le nouveau qui compte.
-  const renamed = store.get('mellon.renamed', true) === '1';
-  store.set('mellon.renamed', '', true);
+  // (onglet Netflix relié…) : même membre et une seule connexion partagée. Le pseudo est
+  // celui de partout (synchronisé avec l'extension, voir nickname.ts) ; s'il a changé
+  // depuis, la place est renommée une fois connectée.
   const existing = await extensionSession(code);
-  const saved = cleanName((renamed ? null : existing?.name) ?? store.get('mellon.name') ?? '');
+  const saved = cleanNick(currentNick()?.name ?? existing?.name ?? '');
   const name = saved || await askName(info.members);
   myName = name;
 
@@ -75,14 +82,11 @@ async function main(): Promise<void> {
 
   // Si l'extension cesse de répondre (rechargée, désactivée), on se connecte seul.
   let viaExtension = hasExtensionHub();
-  let rename = renamed ? name : undefined; // transmis une seule fois, à la première connexion
   client = new MellonClient({
     url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
     socket: (url) => {
       if (!viaExtension) return new WebSocket(url) as unknown as SocketLike;
-      const sock = new ExtensionSocket(code, clientId, () => { viaExtension = false; }, rename);
-      rename = undefined;
-      return sock;
+      return new ExtensionSocket(code, clientId, () => { viaExtension = false; });
     },
     room: code,
     name,
@@ -116,52 +120,56 @@ async function main(): Promise<void> {
   setInterval(renderBanner, 1000); // compte à rebours de l'attente
 }
 
-const cleanName = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 24);
+// ------------------------------------------------------------------ pseudo
 
-function askName(present: number): Promise<string> {
+/** Que faire du pseudo validé dans le dialogue (entrée dans le salon, ou changement). */
+let onNameChosen: ((name: string) => void) | null = null;
+/** Le dialogue d'entrée est obligatoire ; celui de changement peut être annulé. */
+let nameRequired = true;
+/** L'utilisateur a commencé à taper : on n'écrase plus le champ avec le pseudo de l'extension. */
+let nameEdited = false;
+
+function setupNameDialog(): void {
   const dialog = $<HTMLDialogElement>('name-dialog');
   const input = $<HTMLInputElement>('name-input');
-  input.value = store.get('mellon.name') ?? '';
-  $('name-hint').textContent = present === 0 ? 'Tu es le premier arrivé.' : present === 1 ? 'Une personne est déjà là.' : `${present} personnes sont déjà là.`;
-  const noEscape = (e: Event) => e.preventDefault(); // Échap ne ferme pas : il faut un pseudo
-  dialog.addEventListener('cancel', noEscape);
-  dialog.showModal();
-  return new Promise((resolve) => {
-    const form = $('name-form');
-    const onSubmit = () => {
-      const name = cleanName(input.value);
-      if (!name) return;
-      store.set('mellon.name', name);
-      form.removeEventListener('submit', onSubmit);
-      dialog.removeEventListener('cancel', noEscape);
-      resolve(name);
-    };
-    form.addEventListener('submit', onSubmit);
+  dialog.addEventListener('cancel', (e) => { if (nameRequired) e.preventDefault(); }); // Échap
+  input.addEventListener('input', () => { nameEdited = true; });
+  $('name-cancel').addEventListener('click', () => dialog.close());
+  $('name-form').addEventListener('submit', (e) => {
+    const name = cleanNick(input.value);
+    if (!name) {
+      e.preventDefault(); // que des espaces : le dialogue reste ouvert
+      input.value = '';
+      return;
+    }
+    setNick(name);
+    onNameChosen?.(name);
   });
 }
 
-/**
- * Changer de pseudo : le protocole ne sait pas renommer un membre, on enregistre le
- * nouveau pseudo et on recharge la page (même clientId : on retrouve sa place).
- */
-function changeName(): void {
-  const dialog = $<HTMLDialogElement>('name-dialog');
+function askName(present: number): Promise<string> {
+  $<HTMLInputElement>('name-input').value = currentNick()?.name ?? '';
+  $('name-hint').textContent = present === 0 ? 'Tu es le premier arrivé.' : present === 1 ? 'Une personne est déjà là.' : `${present} personnes sont déjà là.`;
+  $<HTMLDialogElement>('name-dialog').showModal();
+  return new Promise((resolve) => { onNameChosen = resolve; });
+}
+
+function openRenameDialog(): void {
+  nameRequired = false;
+  onNameChosen = applyName;
+  $('name-title').textContent = 'Changer de pseudo';
+  $('name-hint').textContent = 'Il change aussi dans l’extension Mellon et dans tes autres onglets.';
+  $('name-submit').textContent = 'Valider';
+  $('name-cancel').hidden = false;
   const input = $<HTMLInputElement>('name-input');
   input.value = myName;
-  $('name-hint').textContent = 'La page va se recharger avec ton nouveau pseudo.';
-  const form = $<HTMLFormElement>('name-form');
-  const onSubmit = () => {
-    const name = cleanName(input.value);
-    if (!name) return;
-    store.set('mellon.name', name);
-    if (name === myName) return;
-    store.set('mellon.renamed', '1', true);
-    location.reload();
-  };
-  form.addEventListener('submit', onSubmit, { once: true });
-  // Ici on peut annuler (Échap) : on garde l'ancien pseudo.
-  dialog.addEventListener('close', () => form.removeEventListener('submit', onSubmit), { once: true });
-  dialog.showModal();
+  $<HTMLDialogElement>('name-dialog').showModal();
+  input.select();
+}
+
+function applyName(name: string): void {
+  myName = name;
+  client.rename(name);
 }
 
 // ------------------------------------------------------------------ état du salon
@@ -251,7 +259,18 @@ function renderPlatform(source: MediaSource): void {
     body.push(h('a', { class: 'btn primary', href: '/extension' }, 'Installer l’extension Mellon'),
       h('p', { class: 'muted' }, 'Une fois installée, recharge cette page.'));
   }
-  playerBox.replaceChildren(h('div', { class: 'player-message platform' }, h('div', {}, ...body)));
+  const box = h('div', {}, ...body);
+  playerBox.replaceChildren(h('div', { class: 'player-message platform' }, box));
+  if (hasExtension) void warnOutdatedExtension(box);
+}
+
+/** L'extension installée est plus ancienne que celle du serveur : on propose la mise à jour. */
+async function warnOutdatedExtension(box: HTMLElement): Promise<void> {
+  const installed = document.documentElement.dataset.mellonExtension;
+  const info = await fetch('/api/extension').then((r) => (r.ok ? r.json() as Promise<ExtensionInfo> : null)).catch(() => null);
+  if (!installed || !info || !isOutdated(installed, info.version) || !box.isConnected) return;
+  box.append(h('p', { class: 'muted' }, `Ton extension Mellon (${installed}) n’est pas à jour (dernière : ${info.version}). `,
+    h('a', { href: '/extension' }, 'Mettre à jour')));
 }
 
 /** Notre place dans le salon a été reprise par l'extension (ou un autre onglet). */
@@ -294,9 +313,15 @@ function memberItem(m: MemberInfo, amHost: boolean): HTMLLIElement {
     avatar,
     h('span', { class: 'member-main' },
       h('span', { class: 'member-name' }, m.name, me ? h('span', { class: 'you' }, ' (toi)') : null,
-        me ? h('button', { class: 'icon-btn rename', type: 'button', title: 'Changer de pseudo', 'aria-label': 'Changer de pseudo', onclick: changeName }, '✎') : null),
+),
       h('span', { class: 'member-status' }, h('span', { class: `dot ${m.connected ? m.status : 'offline'}` }), statusText)),
     m.isHost ? h('span', { class: 'tag', title: 'Hôte du salon' }, 'hôte') : null,
+    me
+      ? h('button', {
+          class: 'icon-btn rename', type: 'button', title: 'Changer de pseudo', 'aria-label': 'Changer de pseudo',
+          onclick: openRenameDialog,
+        }, '✎')
+      : null,
     amHost && !me && m.connected
       ? h('button', {
           class: 'icon-btn', type: 'button', title: `Passer la main à ${m.name}`, 'aria-label': `Passer la main à ${m.name}`,

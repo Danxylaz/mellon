@@ -3,6 +3,7 @@
  * venant des utilisateurs (pseudos, messages) — uniquement textContent, qui ne peut
  * pas injecter de HTML. C'est ce qui protège le chat contre les attaques XSS.
  */
+import { LIMITS } from '../../shared/protocol.ts';
 
 export function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -53,6 +54,11 @@ export const store = {
     try { (session ? sessionStorage : localStorage).setItem(key, value); } catch { /* tant pis */ }
   },
 };
+
+/** Pseudo nettoyé comme le fera le serveur (espaces normalisés, 24 caractères max). */
+export function cleanNick(s: string): string {
+  return s.replace(/\s+/g, ' ').trim().slice(0, LIMITS.nameMax).trim();
+}
 
 export function randomId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12));

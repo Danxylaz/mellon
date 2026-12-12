@@ -3,7 +3,7 @@
  * avec des délais raccourcis (attente max 400 ms, grâce 150 ms).
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -102,6 +102,30 @@ describe('salons', () => {
     const c = await Client.join(code, '  Aragorn\u0000   fils   d’Arathorn  et  de  Gilraen  ');
     assert.equal(c.room.members[0]!.name, 'Aragorn fils d’Arathorn');
     c.close();
+  });
+
+  test('changement de pseudo : diffusé, annoncé, nettoyé, et repris à la reconnexion', async () => {
+    const { code } = await createRoom();
+    const a = await Client.join(code, 'Grands-Pas', { clientId: 'tab-r' });
+    const b = await Client.join(code, 'Sam');
+    const chat = () => b.next<Extract<ServerMessage, { t: 'chat' }>>((m) => m.t === 'chat');
+    const [r, said] = [b.nextRoom('members'), chat()];
+    a.send({ t: 'rename', name: '  Aragorn  ' });
+    assert.equal((await r).room.members.find((m) => m.id === a.you)!.name, 'Aragorn');
+    assert.equal((await said).msg.text, "Grands-Pas s'appelle maintenant Aragorn.");
+
+    // Même pseudo, ou vide : rien ne se passe.
+    a.send({ t: 'rename', name: 'Aragorn' });
+    a.send({ t: 'rename', name: '   ' });
+    await new Promise((res) => setTimeout(res, 100));
+    assert.equal(b.inbox.filter((m) => m.t === 'room' && m.cause === 'members').length, 1);
+
+    // L'onglet de l'extension reprend la place avec un autre pseudo : annoncé aussi.
+    const said2 = chat();
+    const again = await Client.join(code, 'Elessar', { clientId: 'tab-r' });
+    assert.equal(again.you, a.you);
+    assert.equal((await said2).msg.text, "Aragorn s'appelle maintenant Elessar.");
+    again.close(); b.close();
   });
 });
 
@@ -241,6 +265,19 @@ describe('plateformes (extension)', () => {
     await host.next((m) => m.t === 'chat' && !m.msg.system);
     assert.equal(host.room.source?.title, 'La Communauté · S1:E1');
     host.close(); guest.close();
+  });
+});
+
+describe('version de l’extension', () => {
+  test('GET /api/extension annonce la version du manifeste construit', async () => {
+    const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8')) as { version: string };
+    const r = await fetch(`${base}/api/extension`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('access-control-allow-origin'), '*');
+    const info = await r.json();
+    assert.equal(info.version, manifest.version);
+    assert.equal(info.page, '/extension');
+    assert.equal((await fetch(`${base}${info.downloads.chrome}`)).status, 200);
   });
 });
 

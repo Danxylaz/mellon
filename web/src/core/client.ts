@@ -147,6 +147,9 @@ export class MellonClient {
         this.emit('welcome');
         this.emit('room', msg.room, 'join', null);
         if (this.lastStatus) this.raw({ t: 'status', ...this.lastStatus });
+        // Place partagée avec d'autres onglets (extension) : elle garde son pseudo à la
+        // connexion. Le nôtre a changé entre-temps (synchronisé partout) : on la renomme.
+        if (msg.room.members.find((m) => m.id === msg.you)?.name !== this.opts.name) this.raw({ t: 'rename', name: this.opts.name });
         break;
       case 'room':
         this.room = msg.room;
@@ -186,6 +189,13 @@ export class MellonClient {
   setSource(source: MediaSource): void { this.raw({ t: 'source', source }); }
   sendTitle(title: string): void { this.raw({ t: 'title', title }); }
   chat(text: string): void { this.raw({ t: 'chat', text }); }
+
+  /** Nouveau pseudo : envoyé tout de suite, et repris par les prochains « hello ». */
+  rename(name: string): void {
+    if (name === this.opts.name) return;
+    this.opts.name = name;
+    this.raw({ t: 'rename', name });
+  }
   setMode(mode: ControlMode): void { this.raw({ t: 'mode', mode }); }
   forceResume(): void { this.raw({ t: 'forceResume' }); }
   transferHost(to: string): void { this.raw({ t: 'transferHost', to }); }

@@ -36,7 +36,17 @@ export type Request =
   | { t: 'join'; server: string; room: string; name: string; auto?: boolean }
   | { t: 'create'; name: string }
   /** Le salon regarde un autre épisode : emmener cet onglet sur la bonne page. */
-  | { t: 'navigate'; url: string; key: string };
+  | { t: 'navigate'; url: string; key: string }
+  /** Une version plus récente de l'extension est-elle annoncée par ce serveur ? */
+  | { t: 'updateInfo'; server: string };
+
+/** Réponse à « updateInfo » : null si à jour (ou serveur injoignable). */
+export interface UpdateInfo {
+  installed: string;
+  latest: string;
+  /** Page du site qui explique comment mettre à jour (lien absolu). */
+  page: string;
+}
 
 export interface LobbyState {
   /** Places connectées dans ce navigateur. */

@@ -8,13 +8,17 @@
  *  - Relaie les sockets virtuels du site vers le service worker : la page du salon et
  *    les onglets des plateformes partagent ainsi la même connexion (voir hub.ts).
  *  - Répond à « ai-je déjà une place dans ce salon ? » (même pseudo, même membre).
+ *  - Synchronise le pseudo entre le site (localStorage) et l'extension (storage.local) :
+ *    voir web/src/nickname.ts.
  *
  * Le site ne peut pas appeler l'extension directement : il poste un message sur sa
  * propre fenêtre, que ce script (qui partage le DOM) écoute. On vérifie que le message
  * vient bien de cette page, pas d'une iframe ou d'un autre site.
  */
+import { cleanNick } from '../../web/src/ui.ts';
 import { ext } from './api.ts';
 import type { Binding, Request, WsDown, WsUp } from './messages.ts';
+import { getNick, onNickChange, setNick, type Nick } from './nickname.ts';
 
 document.documentElement.dataset.mellonExtension = ext.runtime.getManifest().version;
 document.documentElement.dataset.mellonHub = '1';
@@ -25,9 +29,11 @@ type SiteMsg =
   | { type: 'hub-open'; id: string; room: string; clientId: string; rename?: string }
   | { type: 'hub-send'; id: string; data: string }
   | { type: 'hub-close'; id: string }
-  | { type: 'hub-probe'; id: string };
+  | { type: 'hub-probe'; id: string }
+  | { type: 'name'; name: string; at: number };
 
 const reply = (m: Record<string, unknown>) => window.postMessage({ source: 'mellon-extension', ...m }, location.origin);
+const tellPage = (n: Nick) => reply({ type: 'name', name: n.name, at: n.at });
 /** Extension rechargée : sendMessage peut lever une exception tout de suite, pas seulement échouer. */
 const ask = async (m: Request): Promise<unknown> => ext.runtime.sendMessage(m) as Promise<unknown>;
 
@@ -39,6 +45,8 @@ window.addEventListener('message', (e: MessageEvent<SiteMsg & { source?: string 
   const m = e.data;
   if (!m || m.source !== 'mellon-site' || typeof m.type !== 'string') return;
   switch (m.type) {
+    case 'name':
+      return void syncName(m);
     case 'open':
       if (typeof m.url !== 'string') return;
       void ask({ t: 'open', url: m.url, binding: { ...m.binding, server: location.origin } })
@@ -93,3 +101,17 @@ function openSocket(id: string, room: string, clientId: string, rename?: string)
   const url = `${location.origin.replace(/^http/, 'ws')}/ws`;
   port.postMessage({ t: 'open', url, room, clientId, rename } satisfies WsUp);
 }
+
+/** Le site donne son pseudo (daté) : le plus récent des deux l'emporte. */
+async function syncName(m: { name: unknown; at: unknown }): Promise<void> {
+  const site = { name: typeof m.name === 'string' ? cleanNick(m.name) : '', at: typeof m.at === 'number' ? m.at : 0 };
+  const mine = await getNick();
+  if (site.name && (!mine || site.at > mine.at)) {
+    await setNick(site.name, site.at);
+  } else if (mine && mine.name !== site.name && (mine.at > site.at || !site.name)) {
+    tellPage(mine);
+  }
+}
+
+// Pseudo changé depuis le popup ou le panneau d'une plateforme : on prévient la page.
+onNickChange(tellPage);

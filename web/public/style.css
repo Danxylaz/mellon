@@ -264,8 +264,7 @@ input:not([type="radio"]):focus { border-color: var(--accent); box-shadow: 0 0 0
   border: 1px solid var(--accent); color: var(--accent);
 }
 .member .icon-btn { visibility: hidden; }
-.member:hover .icon-btn, .member .icon-btn:focus-visible { visibility: visible; }
-.member .icon-btn.rename { visibility: visible; width: 22px; height: 22px; margin-left: 2px; vertical-align: middle; font-size: 13px; }
+.member:hover .icon-btn, .member .icon-btn:focus-visible, .member .icon-btn.rename { visibility: visible; }
 
 .mode { padding: 8px 14px 14px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface-2); margin-top: 6px; }
@@ -359,4 +358,6 @@ input:not([type="radio"]):focus { border-color: var(--accent); box-shadow: 0 0 0
 .ext-status { text-align: center; }
 .ext-installed { display: none; color: #6cc28a; }
 html[data-mellon-extension] .ext-installed { display: block; }
+html[data-mellon-extension] .ext-installed[hidden] { display: none; }
+.ext-update { color: #d9a441; }
 html[data-mellon-extension] .ext-missing { display: none; }
