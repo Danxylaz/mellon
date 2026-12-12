@@ -111,4 +111,18 @@ function canonicalUrl(kind: PlatformKind, u: URL, id: string): string {
   }
 }
 
-export const sourceKey = (s: MediaSource | null | undefined): string | null => (s ? `${s.kind}:${s.id}` : null);
+/**
+ * Prime Video : lien qui lance directement l'épisode (ou le film) `id`, sur le site de
+ * `pageUrl` (primevideo.com, primevideo.com/region/eu, amazon.fr/gp/video…), pour que
+ * chacun reste sur la version de Prime de son pays.
+ */
+export function primeEpisodeUrl(pageUrl: string, id: string): string | null {
+  const u = toUrl(pageUrl);
+  if (!u || !RULES.find((r) => r.kind === 'prime')!.host.test(u.hostname)) return null;
+  const prefix = /^(.*?\/)detail\//.exec(u.pathname)?.[1]
+    ?? (/^\/region\/[a-z]+\//.exec(u.pathname)?.[0])
+    ?? (/(^|\.)amazon\./.test(u.hostname) ? '/gp/video/' : '/');
+  return `${u.origin}${prefix}detail/${encodeURIComponent(id)}/?autoplay=1`;
+}
+
+export const sourceKey =(s: MediaSource | null | undefined): string | null => (s ? `${s.kind}:${s.id}` : null);

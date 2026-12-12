@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mellon",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Regarder Netflix, Prime Video, Crunchyroll, Disney+ (et d'autres) ensemble : lecture synchronisée et chat.",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "action": { "default_popup": "popup/popup.html", "default_title": "Mellon", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
@@ -22,6 +22,17 @@
     {
       "matches": ["*://*.netflix.com/*"],
       "js": ["netflix-main.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://*.primevideo.com/*",
+        "*://*.amazon.com/gp/video/*", "*://*.amazon.fr/gp/video/*", "*://*.amazon.de/gp/video/*",
+        "*://*.amazon.co.uk/gp/video/*", "*://*.amazon.es/gp/video/*", "*://*.amazon.it/gp/video/*",
+        "*://*.amazon.ca/gp/video/*", "*://*.amazon.co.jp/gp/video/*"
+      ],
+      "js": ["prime-main.js"],
       "world": "MAIN",
       "run_at": "document_start"
     },

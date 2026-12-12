@@ -1,17 +1,23 @@
 /**
  * Prime Video (primevideo.com et amazon.xx/gp/video/…).
  *
- * Particularité : le lecteur s'ouvre PAR-DESSUS la page de la série, et l'URL ne change
- * pas d'un épisode à l'autre (/detail/<série>). L'URL seule ne suffit donc pas à savoir
- * ce que l'on regarde : on lit aussi l'épisode affiché par le lecteur
- * (« Saison 1, ép. 11 » / « Season 1, Ep. 11 »). On n'en garde que les nombres, pour que
- * deux amis dont Prime est dans des langues différentes obtiennent le même identifiant :
- *   prime:<série>:s1e11
+ * Particularité : le lecteur s'ouvre PAR-DESSUS la page de la saison, et l'URL ne change
+ * pas d'un épisode à l'autre (/detail/<saison>). Pour savoir ce que l'on regarde :
+ *
+ *  1. (principal) l'identifiant de l'épisode que le lecteur demande au serveur
+ *     (titleId de GetVodPlaybackResources), relevé par main-world/prime.ts :
+ *       prime:<id de l'épisode>
+ *     Exact, immédiat, indépendant de la langue et de la page d'où l'épisode a été lancé
+ *     (« épisode suivant » depuis la saison 1 jusqu'en saison 2 : même id que si on
+ *     l'avait lancé depuis la page de la saison 2). Il sert aussi à y envoyer les invités.
+ *  2. (plan B, si l'interception ne voit rien) l'épisode affiché par le lecteur
+ *     (« Saison 1, ép. 11 » / « Season 1, Ep. 11 »), réduit à ses nombres :
+ *       prime:<page>:s1e11
  *
  * La page contient aussi des <video> d'aperçu (bande-annonce en fond de la page de la
  * série) : on ne prend que celle du lecteur.
  */
-import { contentIdFromUrl } from '../../../shared/platforms.ts';
+import { contentIdFromUrl, primeEpisodeUrl } from '../../../shared/platforms.ts';
 import { anyVisible, cleanTitle, mainVideo, PlatformPlayer, urlBased, type Adapter } from './base.ts';
 
 const AD_SELECTORS = [
@@ -90,6 +96,38 @@ function readableTitle(): string {
   return m ? m[0] : '';
 }
 
+/**
+ * Épisode réellement lancé, d'après la dernière requête de lecture (main-world/prime.ts).
+ *
+ * Le lecteur peut demander l'épisode SUIVANT un peu avant la fin de celui en cours (pour
+ * l'enchaîner sans attente). Une nouvelle requête reste donc « en attente » et n'est
+ * adoptée que quand la vidéo change vraiment : autre source, autre durée, ou autre
+ * épisode affiché. Sans vidéo pendant 5 s (lecteur fermé), on oublie l'épisode.
+ */
+const played = { seq: '', pending: null as string | null, current: null as string | null, sig: '', lostAt: 0 };
+
+function playingTitleId(): string | null {
+  const data = document.documentElement.dataset;
+  if (data.mellonPrimeSeq && data.mellonPrimeSeq !== played.seq) {
+    played.seq = data.mellonPrimeSeq;
+    played.pending = data.mellonPrimeTitle ?? null;
+  }
+  const video = prime.detectVideo();
+  if (!video) {
+    played.lostAt ||= Date.now();
+    if (Date.now() - played.lostAt > 5000) { played.current = null; played.sig = ''; }
+    return played.current;
+  }
+  played.lostAt = 0;
+  const sig = `${video.currentSrc}|${Math.round(video.duration)}|${currentEpisode() ?? ''}`;
+  if (played.pending && (!played.current || sig !== played.sig)) {
+    played.current = played.pending;
+    played.pending = null;
+  }
+  played.sig = sig;
+  return played.current;
+}
+
 const base = urlBased('prime');
 
 export const prime: Adapter & { detectVideo(): HTMLVideoElement | null } = {
@@ -105,18 +143,28 @@ export const prime: Adapter & { detectVideo(): HTMLVideoElement | null } = {
   },
   createPlayer: (video) => new PlatformPlayer(video, { isAd: () => anyVisible(AD_SELECTORS) }),
   contentId(url) {
-    const series = contentIdFromUrl('prime', url);
+    const id = playingTitleId();
+    if (id) return `prime:${id}`;
+    const page = contentIdFromUrl('prime', url);
     const ep = currentEpisode();
-    return series && ep ? `${series}:${ep}` : series;
+    return page && ep ? `${page}:${ep}` : page;
   },
   source(url, tabTitle) {
-    const s = base.source(url, tabTitle);
-    if (!s) return null;
-    const ep = currentEpisode();
+    const page = base.source(url, tabTitle);
+    const id = playingTitleId();
+    if (!page && !id) return null;
     // Titre de l'onglet : « Prime Video: La Série » → « La Série ».
     const show = cleanTitle(tabTitle.replace(/^(amazon\.[a-z.]+|prime video)\s*[:|-]\s*/i, ''));
     const line = readableTitle();
-    const title = line.includes(' · ') ? line : [show, line].filter(Boolean).join(' · ');
-    return { ...s, id: ep ? `${s.id}:${ep}` : s.id, title: cleanTitle(title) ?? s.title };
+    const title = cleanTitle(line.includes(' · ') ? line : [show, line].filter(Boolean).join(' · ')) ?? page?.title;
+    if (id) return { kind: 'prime', id, url: primeEpisodeUrl(url, id) ?? undefined, title };
+    const ep = currentEpisode();
+    return { ...page!, id: ep ? `${page!.id}:${ep}` : page!.id, title };
+  },
+  goTo(source) {
+    // Ancienne forme « <page>:s1e11 » : pas d'identifiant d'épisode, rien à ouvrir.
+    if (source.kind !== 'prime' || source.id.includes(':')) return;
+    const url = primeEpisodeUrl(location.href, source.id);
+    if (url) location.assign(url);
   },
 };

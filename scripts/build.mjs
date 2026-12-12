@@ -65,6 +65,7 @@ configs.push({
     content: 'extension/src/content.ts',
     bridge: 'extension/src/bridge.ts',
     'netflix-main': 'extension/src/main-world/netflix.ts',
+    'prime-main': 'extension/src/main-world/prime.ts',
     'popup/popup': 'extension/src/popup.ts',
   },
   outdir: 'dist/extension/_js',
