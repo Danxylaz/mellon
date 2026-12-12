@@ -1,7 +1,5 @@
 # Mellon
 
-> *Mellon* : « ami », en sindarin. *Parle, ami, et entre.*
-
 Site de **watch party** : regarder des vidéos ensemble, avec la lecture synchronisée et un chat.
 
 - **YouTube** et **vidéos hébergées sur le serveur** : tout se passe sur le site, rien à installer. On partage un lien, c'est tout.
