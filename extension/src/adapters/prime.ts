@@ -34,13 +34,65 @@ export function episodeTag(subtitle: string): string | null {
   return single ? `e${Number(single[1])}` : null;
 }
 
+/**
+ * Plan B : Prime renomme ses classes (noms aléatoires du type « f1g7im4y »). On cherche
+ * alors « Saison 1, ép. 11 » / « Season 1 Ep. 11 » / « S1:E11 »… dans tout le texte du
+ * lecteur (#dv-web-player). Le premier trouvé est celui du titre affiché, placé avant
+ * la carte « épisode suivant » dans la page.
+ */
+const EP_RE = /(?:(?:saison|season|staffel|temporada|stagione|seizoen|sezon)\s*\.?\s*|(?<![\p{L}\d])s)(\d{1,3})\s*[,.:\-–—]?\s*(?:(?:épisode|ép|episode|ep|folge|episodio|aflevering|afl|odcinek)\s*\.?\s*|[eé])(\d{1,4})(?!\d)/iu;
+
+const NEXT_RE = /épisode suivant|prochain épisode|next episode|up next|nächste folge|siguiente episodio|próximo episodio|prossimo episodio|volgende aflevering/i;
+
+/** Texte du lecteur, morceau par morceau (textContent collerait « La Série » et « Saison 1 »). */
+function playerText(): string {
+  const root = document.querySelector(PLAYER);
+  if (!root) return '';
+  const parts: string[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n && parts.length < 400; n = walker.nextNode()) {
+    const t = n.textContent?.trim();
+    if (!t) continue;
+    // Carte « Épisode suivant » : ce qui suit parle du PROCHAIN épisode, on s'arrête là.
+    if (NEXT_RE.test(t)) break;
+    parts.push(t);
+  }
+  return parts.join(' | ');
+}
+
+function fromPlayerText(): string | null {
+  const m = EP_RE.exec(playerText());
+  return m ? `s${Number(m[1])}e${Number(m[2])}` : null;
+}
+
+/**
+ * Le lecteur Prime retire ses textes de la page quand les commandes se masquent. On garde
+ * donc le dernier épisode lu tant que la vidéo (sa source) et l'URL n'ont pas changé ;
+ * sinon l'identifiant clignoterait entre « série » et « série + épisode ».
+ */
+let sticky: { key: string; ep: string } | null = null;
+
 function currentEpisode(): string | null {
-  return episodeTag(text('.atvwebplayersdk-subtitle-text'));
+  const key = `${location.pathname}|${prime.detectVideo()?.currentSrc ?? ''}`;
+  const ep = episodeTag(text('.atvwebplayersdk-subtitle-text')) ?? fromPlayerText();
+  if (ep) {
+    sticky = { key, ep };
+    return ep;
+  }
+  return sticky?.key === key ? sticky.ep : null;
+}
+
+/** Ligne de titre lisible (« La Série · Saison 1, ép. 11 ») : classes connues, sinon le texte trouvé. */
+function readableTitle(): string {
+  const known = [text('.atvwebplayersdk-title-text'), text('.atvwebplayersdk-subtitle-text')].filter(Boolean).join(' · ');
+  if (known) return known;
+  const m = EP_RE.exec(playerText());
+  return m ? m[0] : '';
 }
 
 const base = urlBased('prime');
 
-export const prime: Adapter = {
+export const prime: Adapter & { detectVideo(): HTMLVideoElement | null } = {
   kind: 'prime',
   name: 'Prime Video',
   matches: (loc) => /(^|\.)(primevideo\.com|amazon\.[a-z.]+)$/.test(loc.hostname),
@@ -61,7 +113,10 @@ export const prime: Adapter = {
     const s = base.source(url, tabTitle);
     if (!s) return null;
     const ep = currentEpisode();
-    const title = [text('.atvwebplayersdk-title-text'), text('.atvwebplayersdk-subtitle-text')].filter(Boolean).join(' · ');
+    // Titre de l'onglet : « Prime Video: La Série » → « La Série ».
+    const show = cleanTitle(tabTitle.replace(/^(amazon\.[a-z.]+|prime video)\s*[:|-]\s*/i, ''));
+    const line = readableTitle();
+    const title = line.includes(' · ') ? line : [show, line].filter(Boolean).join(' · ');
     return { ...s, id: ep ? `${s.id}:${ep}` : s.id, title: cleanTitle(title) ?? s.title };
   },
 };

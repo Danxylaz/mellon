@@ -268,7 +268,15 @@ class Session {
         notices.push({ text: `⚠ ${off.map((m) => m.name).join(', ')} ne regarde pas la même chose.`, tone: 'warn' });
       }
     }
-    this.overlay.render({ room, you: this.client.you, connection: this.client.state, notices });
+    this.overlay.render({ room, you: this.client.you, connection: this.client.state, notices, detected: this.describe() });
+  }
+
+  /** « Reconnu : prime:… · épisode s1e11 » — pour vérifier d'un coup d'œil ce que voit l'extension. */
+  private describe(): string {
+    if (!this.player) return `${this.adapter.name} · aucune vidéo trouvée`;
+    if (!this.cid) return `${this.adapter.name} · contenu non reconnu`;
+    const ep = /:(s\d+e\d+|e\d+)$/.exec(this.cid)?.[1];
+    return `Reconnu : ${this.cid}${this.adapter.kind === 'prime' && !ep ? ' · épisode NON détecté' : ''}`;
   }
 
   /** Le salon regarde autre chose que cet onglet. */

@@ -29,6 +29,8 @@ export interface OverlayView {
   you: string | null;
   connection: ConnectionState;
   notices: Notice[];
+  /** Ce que l'extension croit que tu regardes (aide au diagnostic). */
+  detected: string;
 }
 
 const STATUS_LABEL: Record<MemberStatus, string> = {
@@ -71,6 +73,7 @@ export class Overlay {
   private readonly conn: HTMLElement;
   private readonly notices: HTMLElement;
   private readonly members: HTMLElement;
+  private readonly detected: HTMLElement;
   private readonly messages: HTMLOListElement;
   private readonly input: HTMLInputElement;
   private collapsed = false;
@@ -89,6 +92,7 @@ export class Overlay {
     this.conn = h('span', { class: 'conn', title: 'Connexion…' });
     this.notices = h('div', { class: 'notices' });
     this.members = h('ul', { class: 'members' });
+    this.detected = h('p', { class: 'detected', title: 'Ce que Mellon a reconnu dans cet onglet' });
     this.messages = h('ol', { class: 'messages', 'aria-live': 'polite' });
     this.input = h('input', { type: 'text', maxLength: 500, placeholder: 'Écrire un message…', 'aria-label': 'Message', autocomplete: 'off' });
 
@@ -114,7 +118,7 @@ export class Overlay {
         leave,
         h('button', { type: 'button', class: 'icon', title: 'Réduire', 'aria-label': 'Réduire le panneau', onclick: () => this.setCollapsed(true) }, '›')),
       this.notices,
-      h('details', { class: 'people', open: true }, h('summary', {}, 'Participants'), this.members),
+      h('details', { class: 'people', open: true }, h('summary', {}, 'Participants'), this.members, this.detected),
       this.messages,
       form);
 
@@ -182,6 +186,7 @@ export class Overlay {
         : null)));
     }
 
+    this.detected.textContent = v.detected;
     const room = v.room;
     if (!room) return void this.members.replaceChildren();
     this.members.replaceChildren(...room.members.filter((m) => m.connected).map((m) => this.member(m)));
