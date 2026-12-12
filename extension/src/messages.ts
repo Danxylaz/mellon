@@ -34,6 +34,8 @@ export interface TabState {
   /** Au moins un script de contenu Mellon tourne dans l'onglet. */
   injected: boolean;
   adapter: string | null;
+  /** Le WebSocket de l'onglet vers le serveur Mellon est ouvert. */
+  connected: boolean;
 }
 
 /** Port « ctl » : service worker → script de contenu. */

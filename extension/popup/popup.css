@@ -16,3 +16,6 @@ button:hover { border-color: var(--accent); }
 code { font: 13px ui-monospace, monospace; letter-spacing: .06em; color: var(--accent); }
 .row { display: flex; gap: 8px; }
 .row > * { flex: 1; }
+.status { display: flex; align-items: baseline; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; flex: none; align-self: center; }
+.dot.on { background: #3fb950; box-shadow: 0 0 6px #3fb950; }

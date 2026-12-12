@@ -91,12 +91,36 @@ ext.tabs.onRemoved.addListener((tabId) => {
   void ext.storage.session.remove(key(tabId));
   ctlPorts.delete(tabId);
   owners.delete(tabId);
+  openSockets.delete(tabId);
 });
+
+// ------------------------------------------------------------------ pastille « connecté »
+
+/** WebSockets ouverts vers le serveur, par onglet (normalement 0 ou 1). */
+const openSockets = new Map<number, number>();
+
+/** Pastille verte sur l'icône de l'onglet tant que son WebSocket est ouvert. */
+function socketCount(tabId: number, delta: 1 | -1): void {
+  const n = Math.max(0, (openSockets.get(tabId) ?? 0) + delta);
+  if (n) openSockets.set(tabId, n);
+  else openSockets.delete(tabId);
+  // Un badge d'un seul espace s'affiche comme une petite pastille de la couleur de fond.
+  void ext.action.setBadgeBackgroundColor({ tabId, color: '#3fb950' }).catch(() => {});
+  void ext.action.setBadgeText({ tabId, text: n ? ' ' : '' }).catch(() => {});
+  void ext.action.setTitle({ tabId, title: n ? 'Mellon · connecté' : 'Mellon' }).catch(() => {});
+}
 
 // ------------------------------------------------------------------ relais WebSocket
 
 function relay(port: Port): void {
   let ws: WebSocket | null = null;
+  const tabId = port.sender?.tab?.id;
+  let counted = false;
+  const setOpen = (open: boolean) => {
+    if (tabId === undefined || open === counted) return;
+    counted = open;
+    socketCount(tabId, open ? 1 : -1);
+  };
   port.onMessage.addListener((m: WsUp) => {
     if (m.t === 'open' && !ws) {
       // Seulement vers un serveur Mellon en ws(s):// sur /ws, jamais ailleurs.
@@ -104,14 +128,14 @@ function relay(port: Port): void {
       try { url = new URL(m.url); } catch { return port.disconnect(); }
       if (!/^wss?:$/.test(url.protocol) || url.pathname !== '/ws') return port.disconnect();
       ws = new WebSocket(url);
-      ws.onopen = () => send(port, { t: 'open' });
+      ws.onopen = () => { setOpen(true); send(port, { t: 'open' }); };
       ws.onmessage = (ev) => send(port, { t: 'msg', data: String(ev.data) });
-      ws.onclose = () => { send(port, { t: 'close' }); port.disconnect(); };
+      ws.onclose = () => { setOpen(false); send(port, { t: 'close' }); port.disconnect(); };
     } else if (m.t === 'send' && ws?.readyState === WebSocket.OPEN) {
       ws.send(m.data);
     }
   });
-  port.onDisconnect.addListener(() => ws?.close());
+  port.onDisconnect.addListener(() => { setOpen(false); ws?.close(); });
 }
 
 // ------------------------------------------------------------------ requêtes ponctuelles
@@ -145,6 +169,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
         active: !!owner,
         injected: (ctlPorts.get(msg.tabId)?.size ?? 0) > 0,
         adapter: owner?.adapter ?? null,
+        connected: (openSockets.get(msg.tabId) ?? 0) > 0,
       };
       return state;
     }

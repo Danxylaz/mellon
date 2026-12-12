@@ -85,7 +85,7 @@ Messages JSON avec un champ `t`. Le client se présente (`hello`), puis envoie d
 
 ### Lecture automatique
 
-Les navigateurs bloquent la lecture avec le son tant que l'utilisateur n'a pas interagi avec la page. Le formulaire de pseudo à l'entrée du salon sert aussi à ça (le clic compte comme interaction). Si la lecture reste bloquée, un bouton « Rejoindre la lecture » apparaît. Un participant bloqué ne met pas les autres en pause.
+Les navigateurs bloquent la lecture avec le son tant que l'utilisateur n'a pas interagi avec la page. Le pseudo n'est demandé qu'à la première visite (il est ensuite retenu par le navigateur, et se change avec le bouton ✎ à côté de son nom) : ce premier clic compte comme interaction. Si la lecture est bloquée, un bouton « Rejoindre la lecture » apparaît. Un participant bloqué ne met pas les autres en pause.
 
 ---
 

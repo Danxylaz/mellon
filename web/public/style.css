@@ -265,6 +265,7 @@ input:not([type="radio"]):focus { border-color: var(--accent); box-shadow: 0 0 0
 }
 .member .icon-btn { visibility: hidden; }
 .member:hover .icon-btn, .member .icon-btn:focus-visible { visibility: visible; }
+.member .icon-btn.rename { visibility: visible; width: 22px; height: 22px; margin-left: 2px; vertical-align: middle; font-size: 13px; }
 
 .mode { padding: 8px 14px 14px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface-2); margin-top: 6px; }

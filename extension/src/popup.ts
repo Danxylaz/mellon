@@ -33,7 +33,9 @@ async function render(): Promise<void> {
       : state.injected ? 'En attente de la vidéo : lance la lecture.' : 'Pas encore actif sur cette page.';
     main.replaceChildren(
       h('p', {}, 'Salon ', h('code', {}, b.room), ` · ${b.name}`),
-      h('p', { class: 'muted' }, status),
+      h('p', { class: 'muted status' },
+        h('span', { class: `dot${state.connected ? ' on' : ''}`, 'aria-hidden': 'true' }),
+        `${state.connected ? 'Connecté au serveur' : 'Non connecté au serveur'} · ${status}`),
       !state.injected && !known
         ? h('button', { class: 'primary', onclick: () => void activate(tabId, url, b) }, 'Activer sur cette page')
         : '',

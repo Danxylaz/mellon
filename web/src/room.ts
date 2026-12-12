@@ -51,9 +51,12 @@ async function main(): Promise<void> {
   if (!res || res.status === 404) return fatal("Ce salon n'existe pas (ou plus). Les salons vides disparaissent au bout de quelques minutes.");
   const info = (await res.json()) as { members: number };
 
-  // Le pseudo est demandé à chaque arrivée. Bonus : ce clic compte comme une
-  // « interaction utilisateur », ce qui autorise le navigateur à lancer la vidéo avec le son.
-  const name = await askName(info.members);
+  // Le pseudo n'est demandé qu'une fois : ensuite on reprend celui enregistré dans ce
+  // navigateur (on peut le changer avec le bouton ✎ à côté de son nom). Sans ce clic, le
+  // navigateur peut refuser de lancer la vidéo avec le son : le bouton « Rejoindre la
+  // lecture » s'affiche alors (voir onAutoplayBlocked).
+  const saved = cleanName(store.get('mellon.name') ?? '');
+  const name = saved || await askName(info.members);
   myName = name;
 
   let clientId = store.get('mellon.clientId', true);
@@ -94,21 +97,50 @@ async function main(): Promise<void> {
   setInterval(renderBanner, 1000); // compte à rebours de l'attente
 }
 
+const cleanName = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 24);
+
 function askName(present: number): Promise<string> {
   const dialog = $<HTMLDialogElement>('name-dialog');
   const input = $<HTMLInputElement>('name-input');
   input.value = store.get('mellon.name') ?? '';
   $('name-hint').textContent = present === 0 ? 'Tu es le premier arrivé.' : present === 1 ? 'Une personne est déjà là.' : `${present} personnes sont déjà là.`;
-  dialog.addEventListener('cancel', (e) => e.preventDefault()); // Échap ne ferme pas
+  const noEscape = (e: Event) => e.preventDefault(); // Échap ne ferme pas : il faut un pseudo
+  dialog.addEventListener('cancel', noEscape);
   dialog.showModal();
   return new Promise((resolve) => {
-    $('name-form').addEventListener('submit', () => {
-      const name = input.value.replace(/\s+/g, ' ').trim().slice(0, 24);
+    const form = $('name-form');
+    const onSubmit = () => {
+      const name = cleanName(input.value);
       if (!name) return;
       store.set('mellon.name', name);
+      form.removeEventListener('submit', onSubmit);
+      dialog.removeEventListener('cancel', noEscape);
       resolve(name);
-    });
+    };
+    form.addEventListener('submit', onSubmit);
   });
+}
+
+/**
+ * Changer de pseudo : le protocole ne sait pas renommer un membre, on enregistre le
+ * nouveau pseudo et on recharge la page (même clientId : on retrouve sa place).
+ */
+function changeName(): void {
+  const dialog = $<HTMLDialogElement>('name-dialog');
+  const input = $<HTMLInputElement>('name-input');
+  input.value = myName;
+  $('name-hint').textContent = 'La page va se recharger avec ton nouveau pseudo.';
+  const form = $<HTMLFormElement>('name-form');
+  const onSubmit = () => {
+    const name = cleanName(input.value);
+    if (!name) return;
+    store.set('mellon.name', name);
+    if (name !== myName) location.reload();
+  };
+  form.addEventListener('submit', onSubmit, { once: true });
+  // Ici on peut annuler (Échap) : on garde l'ancien pseudo.
+  dialog.addEventListener('close', () => form.removeEventListener('submit', onSubmit), { once: true });
+  dialog.showModal();
 }
 
 // ------------------------------------------------------------------ état du salon
@@ -238,7 +270,8 @@ function memberItem(m: MemberInfo, amHost: boolean): HTMLLIElement {
   return h('li', { class: `member${m.connected ? '' : ' offline'}` },
     avatar,
     h('span', { class: 'member-main' },
-      h('span', { class: 'member-name' }, m.name, me ? h('span', { class: 'you' }, ' (toi)') : null),
+      h('span', { class: 'member-name' }, m.name, me ? h('span', { class: 'you' }, ' (toi)') : null,
+        me ? h('button', { class: 'icon-btn rename', type: 'button', title: 'Changer de pseudo', 'aria-label': 'Changer de pseudo', onclick: changeName }, '✎') : null),
       h('span', { class: 'member-status' }, h('span', { class: `dot ${m.connected ? m.status : 'offline'}` }), statusText)),
     m.isHost ? h('span', { class: 'tag', title: 'Hôte du salon' }, 'hôte') : null,
     amHost && !me && m.connected
