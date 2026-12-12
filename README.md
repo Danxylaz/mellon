@@ -5,7 +5,7 @@
 Site de **watch party** : regarder des vidéos ensemble, avec la lecture synchronisée et un chat.
 
 - **YouTube** et **vidéos hébergées sur le serveur** : tout se passe sur le site, rien à installer. On partage un lien, c'est tout.
-- **Netflix, Prime Video, Crunchyroll, Disney+…** *(étape 4, à venir)* : le serveur ne diffuse **aucune** vidéo protégée et ne contourne aucun DRM. Chacun regarde avec son propre compte dans son navigateur, et une extension synchronise les lecteurs en relayant play/pause/position via le serveur.
+- **Netflix, Prime Video, Crunchyroll, Disney+…** : le serveur ne diffuse **aucune** vidéo protégée et ne contourne aucun DRM. Chacun regarde avec son propre compte dans son navigateur, et une extension synchronise les lecteurs en relayant play/pause/position via le serveur.
 
 État d'avancement : ✅ 1. serveur et salons · ✅ 2. site + YouTube + chat · ✅ 3. déploiement HTTPS · ✅ 4. extension (Netflix, Prime Video, Crunchyroll, Disney+) · ✅ 5. adaptateur générique
 
