@@ -41,6 +41,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .icon { border: 0; background: transparent; color: var(--muted); width: 28px; height: 28px; border-radius: 8px; font-size: 16px; }
 .icon svg { width: 16px; height: 16px; vertical-align: middle; }
 .icon:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
+.icon.small { width: 22px; height: 22px; font-size: 13px; }
+.compose.rename { padding: 6px 0 2px; border-top: 0; }
 
 .notices:empty { display: none; }
 .notices { padding: 8px 10px 0; display: grid; gap: 8px; }

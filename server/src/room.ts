@@ -98,6 +98,8 @@ export class Room {
     // Même onglet qui revient (rechargement, coupure réseau) : on réutilise le membre.
     let member = [...this.members.values()].find((m) => m.clientId === hello.clientId);
     const isReturning = !!member;
+    /** Pseudo changé entre-temps (par ex. depuis un autre onglet, pendant une coupure). */
+    let renamedFrom: string | null = null;
 
     if (member) {
       if (member.graceTimer) clearTimeout(member.graceTimer);
@@ -107,6 +109,7 @@ export class Room {
         member.sink.close(4000, 'replaced');
       }
       member.sink = sink;
+      if (member.name !== name) renamedFrom = member.name;
       member.name = name;
       member.client = hello.client;
     } else {
@@ -127,6 +130,7 @@ export class Room {
 
     sink.send({ t: 'welcome', you: member.id, room: this.snapshot(), chat: this.chat });
     if (!isReturning) this.system(`${name} a rejoint le salon.`);
+    else if (renamedFrom) this.system(`${renamedFrom} s'appelle maintenant ${name}.`);
     this.evaluateWaiting();
     this.broadcast('join', member.id);
     return { memberId: member.id };
@@ -171,6 +175,7 @@ export class Room {
       case 'source': return this.onSource(m, msg.source);
       case 'title': return this.onTitle(m, msg.title);
       case 'chat': return this.onChat(m, msg.text);
+      case 'rename': return this.onRename(m, msg.name);
       case 'mode': return this.onMode(m, msg.mode);
       case 'forceResume': return this.onForceResume(m);
       case 'transferHost': return this.onTransferHost(m, msg.to);
@@ -281,6 +286,19 @@ export class Room {
       return;
     }
     this.pushChat({ id: String(++this.chatSeq), at: Date.now(), from: m.id, name: m.name, text });
+  }
+
+  private onRename(m: Member, raw: string): void {
+    const name = cleanName(raw, LIMITS.nameMax);
+    if (!name || name === m.name) return;
+    if (!m.chatBucket.take()) {
+      m.sink?.send({ t: 'notice', code: 'rate_limited', message: 'Doucement, ami : trop de changements à la suite.' });
+      return;
+    }
+    const old = m.name;
+    m.name = name;
+    this.broadcast('members', m.id);
+    this.system(`${old} s'appelle maintenant ${name}.`);
   }
 
   private onMode(m: Member, mode: ControlMode): void {

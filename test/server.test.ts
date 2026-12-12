@@ -103,6 +103,30 @@ describe('salons', () => {
     assert.equal(c.room.members[0]!.name, 'Aragorn fils d’Arathorn');
     c.close();
   });
+
+  test('changement de pseudo : diffusé, annoncé, nettoyé, et repris à la reconnexion', async () => {
+    const { code } = await createRoom();
+    const a = await Client.join(code, 'Grands-Pas', { clientId: 'tab-r' });
+    const b = await Client.join(code, 'Sam');
+    const chat = () => b.next<Extract<ServerMessage, { t: 'chat' }>>((m) => m.t === 'chat');
+    const [r, said] = [b.nextRoom('members'), chat()];
+    a.send({ t: 'rename', name: '  Aragorn  ' });
+    assert.equal((await r).room.members.find((m) => m.id === a.you)!.name, 'Aragorn');
+    assert.equal((await said).msg.text, "Grands-Pas s'appelle maintenant Aragorn.");
+
+    // Même pseudo, ou vide : rien ne se passe.
+    a.send({ t: 'rename', name: 'Aragorn' });
+    a.send({ t: 'rename', name: '   ' });
+    await new Promise((res) => setTimeout(res, 100));
+    assert.equal(b.inbox.filter((m) => m.t === 'room' && m.cause === 'members').length, 1);
+
+    // L'onglet de l'extension reprend la place avec un autre pseudo : annoncé aussi.
+    const said2 = chat();
+    const again = await Client.join(code, 'Elessar', { clientId: 'tab-r' });
+    assert.equal(again.you, a.you);
+    assert.equal((await said2).msg.text, "Aragorn s'appelle maintenant Elessar.");
+    again.close(); b.close();
+  });
 });
 
 describe('lecture', () => {

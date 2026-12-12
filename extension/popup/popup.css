@@ -16,3 +16,5 @@ button:hover { border-color: var(--accent); }
 code { font: 13px ui-monospace, monospace; letter-spacing: .06em; color: var(--accent); }
 .row { display: flex; gap: 8px; }
 .row > * { flex: 1; }
+.row.rename input { min-width: 0; }
+.row.rename > button { flex: 0 0 auto; }

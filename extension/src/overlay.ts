@@ -15,7 +15,7 @@
  */
 import type { ChatMessage, MemberInfo, MemberStatus, RoomSnapshot } from '../../shared/protocol.ts';
 import type { ConnectionState } from '../../web/src/core/client.ts';
-import { formatTime, h, hueFor, linkify } from '../../web/src/ui.ts';
+import { cleanNick, formatTime, h, hueFor, linkify } from '../../web/src/ui.ts';
 import css from './overlay.css';
 
 export interface Notice {
@@ -76,13 +76,15 @@ export class Overlay {
   private readonly detected: HTMLElement;
   private readonly messages: HTMLOListElement;
   private readonly input: HTMLInputElement;
+  private readonly renameForm: HTMLFormElement;
+  private readonly renameInput: HTMLInputElement;
   private collapsed = false;
   private unread = 0;
   private you: string | null = null;
   private noticeSig = '';
   private readonly cleanup: (() => void)[] = [];
 
-  constructor(opts: { roomCode: string; roomUrl: string; onChat: (text: string) => void; onLeave: () => void }) {
+  constructor(opts: { roomCode: string; roomUrl: string; onChat: (text: string) => void; onRename: (name: string) => void; onLeave: () => void }) {
     this.host.setAttribute('data-mellon', '');
     this.root = this.host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
@@ -106,6 +108,21 @@ export class Overlay {
       },
     }, this.input, h('button', { type: 'submit', class: 'send', title: 'Envoyer', 'aria-label': 'Envoyer' }, '➤'));
 
+    // Changer de pseudo : un formulaire à part, sous la liste (redessinée chaque seconde).
+    // Pas de gestionnaire clavier possible ici (voir isolateKeyboard) : Entrée valide, ✕ annule.
+    this.renameInput = h('input', { type: 'text', maxLength: 24, placeholder: 'Nouveau pseudo', 'aria-label': 'Nouveau pseudo', autocomplete: 'nickname', required: true });
+    this.renameForm = h('form', {
+      class: 'compose rename', hidden: true,
+      onsubmit: (e: Event) => {
+        e.preventDefault();
+        const name = cleanNick(this.renameInput.value);
+        if (name) opts.onRename(name);
+        this.renameForm.hidden = true;
+      },
+    }, this.renameInput,
+    h('button', { type: 'submit', class: 'send', title: 'Valider', 'aria-label': 'Valider' }, '✓'),
+    h('button', { type: 'button', class: 'icon', title: 'Annuler', 'aria-label': 'Annuler', onclick: () => { this.renameForm.hidden = true; } }, '✕'));
+
     const brand = h('span', { class: 'brand' }, star(), 'Mellon');
     const leave = h('button', { type: 'button', class: 'icon', title: 'Quitter le salon', 'aria-label': 'Quitter le salon', onclick: () => {
       if (confirm('Quitter le salon Mellon dans cet onglet ?')) opts.onLeave();
@@ -118,7 +135,7 @@ export class Overlay {
         leave,
         h('button', { type: 'button', class: 'icon', title: 'Réduire', 'aria-label': 'Réduire le panneau', onclick: () => this.setCollapsed(true) }, '›')),
       this.notices,
-      h('details', { class: 'people', open: true }, h('summary', {}, 'Participants'), this.members, this.detected),
+      h('details', { class: 'people', open: true }, h('summary', {}, 'Participants'), this.members, this.renameForm, this.detected),
       this.messages,
       form);
 
@@ -195,11 +212,20 @@ export class Overlay {
   private member(m: MemberInfo): HTMLLIElement {
     const av = h('span', { class: 'avatar' }, [...m.name][0]!.toUpperCase());
     av.style.setProperty('--hue', hueFor(m.name));
+    const me = m.id === this.you;
     return h('li', {},
       av,
-      h('span', { class: 'name' }, m.name, m.id === this.you ? h('span', { class: 'you' }, ' (toi)') : null),
+      h('span', { class: 'name' }, m.name, me ? h('span', { class: 'you' }, ' (toi)') : null),
       m.isHost ? h('span', { class: 'tag' }, 'hôte') : null,
+      me ? h('button', { type: 'button', class: 'icon small', title: 'Changer de pseudo', 'aria-label': 'Changer de pseudo', onclick: () => this.openRename(m.name) }, '✎') : null,
       h('span', { class: `dot ${m.status}`, title: STATUS_LABEL[m.status] + (m.client === 'web' ? ' · sur le site' : '') }));
+  }
+
+  private openRename(current: string): void {
+    this.renameInput.value = current;
+    this.renameForm.hidden = false;
+    this.renameInput.focus();
+    this.renameInput.select();
   }
 
   setHistory(msgs: ChatMessage[]): void {

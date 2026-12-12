@@ -7,9 +7,10 @@
  */
 import { platformOfHost } from '../../shared/platforms.ts';
 import { ROOM_CODE_RE } from '../../shared/protocol.ts';
-import { h, randomId } from '../../web/src/ui.ts';
+import { cleanNick, h, randomId } from '../../web/src/ui.ts';
 import { DEFAULT_SERVER, ext } from './api.ts';
 import type { Binding, Request, TabState } from './messages.ts';
+import { getNick, setNick } from './nickname.ts';
 
 const main = document.getElementById('main')!;
 const ask = <T>(m: Request) => ext.runtime.sendMessage(m) as Promise<T>;
@@ -25,14 +26,28 @@ async function render(): Promise<void> {
   const url = new URL(tab.url);
   const known = platformOfHost(url.hostname);
   const state = await ask<TabState>({ t: 'tabState', tabId });
+  const nick = await getNick();
 
   if (state.binding) {
     const b = state.binding;
     const status = state.active
       ? `Synchronisé (${state.adapter}).`
       : state.injected ? 'En attente de la vidéo : lance la lecture.' : 'Pas encore actif sur cette page.';
+    // Le pseudo est commun au site, au popup et aux panneaux : le changer ici renomme
+    // aussi dans les salons ouverts (le script de contenu suit storage.local).
+    const renameInput = h('input', { required: true, maxLength: 24, value: nick?.name ?? b.name, 'aria-label': 'Pseudo' });
+    const rename = h('form', {
+      class: 'row rename',
+      onsubmit: async (e: Event) => {
+        e.preventDefault();
+        const name = cleanNick(renameInput.value);
+        if (name && name !== nick?.name) await setNick(name);
+        void render();
+      },
+    }, renameInput, h('button', { type: 'submit' }, 'Renommer'));
     main.replaceChildren(
-      h('p', {}, 'Salon ', h('code', {}, b.room), ` · ${b.name}`),
+      h('p', {}, 'Salon ', h('code', {}, b.room)),
+      rename,
       h('p', { class: 'muted' }, status),
       !state.injected && !known
         ? h('button', { class: 'primary', onclick: () => void activate(tabId, url, b) }, 'Activer sur cette page')
@@ -43,7 +58,7 @@ async function render(): Promise<void> {
     return;
   }
 
-  const { name = '' } = (await ext.storage.local.get('name')) as { name?: string };
+  const name = nick?.name ?? '';
   const roomInput = h('input', { placeholder: 'Code ou lien du salon', required: true, autocomplete: 'off' });
   const nameInput = h('input', { placeholder: 'Ton pseudo', required: true, maxLength: 24, value: name });
   const error = h('p', { class: 'error', hidden: true });
@@ -51,10 +66,10 @@ async function render(): Promise<void> {
     onsubmit: async (e: Event) => {
       e.preventDefault();
       const parsed = parseRoom(roomInput.value);
-      const nick = nameInput.value.replace(/\s+/g, ' ').trim();
+      const chosen = cleanNick(nameInput.value);
       if (!parsed) return showError('Code de salon invalide (6 caractères, ou le lien complet).');
-      if (!nick) return showError('Choisis un pseudo.');
-      const binding: Binding = { ...parsed, name: nick, clientId: `ext-${randomId()}` };
+      if (!chosen) return showError('Choisis un pseudo.');
+      const binding: Binding = { ...parsed, name: chosen, clientId: `ext-${randomId()}` };
       // Firefox n'accepte permissions.request() que directement dans le gestionnaire du
       // clic : on l'appelle donc AVANT tout « await ».
       if (!known) {
@@ -62,7 +77,7 @@ async function render(): Promise<void> {
       } else {
         await ask({ t: 'bind', tabId, binding, inject: false });
       }
-      await ext.storage.local.set({ name: nick });
+      if (chosen !== name) await setNick(chosen);
       void render();
     },
   },
