@@ -66,9 +66,90 @@ function playerText(): string {
   return parts.join(' | ');
 }
 
+interface PlayerEpisode { season: number; episode: number; title: string }
+
+/** Épisode affiché par le lecteur : numéros, et titre de l'épisode s'il est écrit juste après. */
+function playerEpisode(): PlayerEpisode | null {
+  // Classe connue (ancienne interface) : « Saison 1, ép. 11 Le retour ».
+  const sub = text('.atvwebplayersdk-subtitle-text');
+  const tag = sub ? /^\D{0,20}(\d{1,3})\D{1,12}?(\d{1,4})\b\s*[-–:.]?\s*(.*)$/.exec(sub) : null;
+  if (tag) return { season: Number(tag[1]), episode: Number(tag[2]), title: tag[3] ?? '' };
+  // Sinon, dans le texte du lecteur : « … | Saison 1, ép. 11 | Le retour | … » ou « Saison 1, ép. 11 Le retour ».
+  const all = playerText();
+  const m = EP_RE.exec(all);
+  if (!m) return null;
+  const after = all.slice(m.index + m[0].length);
+  const sameChunk = after.split(' | ')[0]!.replace(/^\s*[-–:.]\s*/, '').trim();
+  const nextChunk = after.startsWith(' | ') ? after.slice(3).split(' | ')[0]!.trim() : '';
+  return { season: Number(m[1]), episode: Number(m[2]), title: sameChunk || nextChunk };
+}
+
 function fromPlayerText(): string | null {
   const m = EP_RE.exec(playerText());
   return m ? `s${Number(m[1])}e${Number(m[2])}` : null;
+}
+
+// ------------------------------------------------------------------ liste des épisodes de la page
+
+/**
+ * Sous le lecteur, la page de la saison reste chargée, avec sa liste d'épisodes :
+ *   <li id="av-ep-episode-10" data-testid="episode-list-item">
+ *     <h3>11. Le retour</h3> … <input id="selector-amzn1.dv.gti.…">
+ * Cet identifiant « amzn1.dv.gti… » est celui que le lecteur demande pour lancer
+ * l'épisode (vérifié sur une vraie page) : on peut donc traduire « Saison 1, ép. 11 » en
+ * identifiant exact — le même que celui de l'interception — sans dépendre d'elle.
+ */
+interface ListedEpisode { num: number; title: string; gti: string }
+
+const GTI_RE = /amzn1\.dv\.gti\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function episodeList(): ListedEpisode[] {
+  const out: ListedEpisode[] = [];
+  for (const li of document.querySelectorAll<HTMLElement>('li[data-testid="episode-list-item"], li[id^="av-ep-episode-"]')) {
+    const ids = [...li.querySelectorAll('[id*="amzn1.dv.gti."]')].map((e) => e.id).join(' ');
+    const gti = GTI_RE.exec(ids)?.[0] ?? GTI_RE.exec(li.innerHTML)?.[0];
+    if (!gti) continue;
+    const head = (li.querySelector('h3')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const m = /^(\d{1,4})\s*[.\-–:]\s*(.*)$/.exec(head);
+    const idx = /av-ep-episode-(\d+)/.exec(li.id);
+    const num = m ? Number(m[1]) : idx ? Number(idx[1]) + 1 : NaN;
+    if (Number.isFinite(num)) out.push({ num, title: m ? m[2]! : head, gti });
+  }
+  return out;
+}
+
+/** Numéro de la saison affichée par la page (état JSON de la page), mis en cache par URL. */
+let seasonCache: { path: string; season: number | null } | null = null;
+function pageSeason(): number | null {
+  if (seasonCache?.path === location.pathname) return seasonCache.season;
+  let season: number | null = null;
+  for (const sc of document.querySelectorAll('script')) {
+    const m = /"seasonNumber":(\d{1,3})/.exec(sc.textContent ?? '');
+    if (m) { season = Number(m[1]); break; }
+  }
+  seasonCache = { path: location.pathname, season };
+  return season;
+}
+
+const norm = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * L'épisode `ep` de la saison `season` est-il dans la liste de cette page ? On vérifie que
+ * c'est bien le même : par son titre si le lecteur l'affiche, sinon par le numéro de
+ * saison de la page (après « épisode suivant », on peut être en saison 2 sur la page de
+ * la saison 1 : l'épisode 1 de la liste ne serait alors pas le bon).
+ */
+function findInList(season: number, ep: number, title: string): string | null {
+  const candidates = episodeList().filter((x) => x.num === ep);
+  if (!candidates.length) return null;
+  const t = norm(title);
+  if (t) {
+    const hit = candidates.find((c) => { const ct = norm(c.title); return !!ct && (ct === t || t.startsWith(ct) || ct.startsWith(t)); });
+    if (hit) return hit.gti;
+    if (candidates.some((c) => norm(c.title))) return null; // titres différents : autre saison
+  }
+  const ps = pageSeason();
+  return candidates.length === 1 && (ps === null ? season === 1 : ps === season) ? candidates[0]!.gti : null;
 }
 
 /**
@@ -76,16 +157,28 @@ function fromPlayerText(): string | null {
  * donc le dernier épisode lu tant que la vidéo (sa source) et l'URL n'ont pas changé ;
  * sinon l'identifiant clignoterait entre « série » et « série + épisode ».
  */
-let sticky: { key: string; ep: string } | null = null;
+let sticky: { key: string; ep: string; gti: string | null } | null = null;
 
-function currentEpisode(): string | null {
+function stickyEpisode(): { ep: string; gti: string | null } | null {
   const key = `${location.pathname}|${prime.detectVideo()?.currentSrc ?? ''}`;
   const ep = episodeTag(text('.atvwebplayersdk-subtitle-text')) ?? fromPlayerText();
   if (ep) {
-    sticky = { key, ep };
-    return ep;
+    const pe = playerEpisode();
+    // On garde l'identifiant déjà trouvé si l'épisode n'a pas changé (le titre peut manquer un instant).
+    const gti = (pe ? findInList(pe.season, pe.episode, pe.title) : null) ?? (sticky?.key === key && sticky.ep === ep ? sticky.gti : null);
+    sticky = { key, ep, gti };
+    return sticky;
   }
-  return sticky?.key === key ? sticky.ep : null;
+  return sticky?.key === key ? sticky : null;
+}
+
+function currentEpisode(): string | null {
+  return stickyEpisode()?.ep ?? null;
+}
+
+/** Identifiant exact de l'épisode : requête de lecture interceptée, sinon liste de la page. */
+function episodeId(): string | null {
+  return playingTitleId() ?? stickyEpisode()?.gti ?? null;
 }
 
 /** Ligne de titre lisible (« La Série · Saison 1, ép. 11 ») : classes connues, sinon le texte trouvé. */
@@ -143,7 +236,7 @@ export const prime: Adapter & { detectVideo(): HTMLVideoElement | null } = {
   },
   createPlayer: (video) => new PlatformPlayer(video, { isAd: () => anyVisible(AD_SELECTORS) }),
   contentId(url) {
-    const id = playingTitleId();
+    const id = episodeId();
     if (id) return `prime:${id}`;
     const page = contentIdFromUrl('prime', url);
     const ep = currentEpisode();
@@ -151,7 +244,7 @@ export const prime: Adapter & { detectVideo(): HTMLVideoElement | null } = {
   },
   source(url, tabTitle) {
     const page = base.source(url, tabTitle);
-    const id = playingTitleId();
+    const id = episodeId();
     if (!page && !id) return null;
     // Titre de l'onglet : « Prime Video: La Série » → « La Série ».
     const show = cleanTitle(tabTitle.replace(/^(amazon\.[a-z.]+|prime video)\s*[:|-]\s*/i, ''));
@@ -162,9 +255,16 @@ export const prime: Adapter & { detectVideo(): HTMLVideoElement | null } = {
     return { ...page!, id: ep ? `${page!.id}:${ep}` : page!.id, title };
   },
   goTo(source) {
-    // Ancienne forme « <page>:s1e11 » : pas d'identifiant d'épisode, rien à ouvrir.
-    if (source.kind !== 'prime' || source.id.includes(':')) return;
-    const url = primeEpisodeUrl(location.href, source.id);
+    if (source.kind !== 'prime') return;
+    let id: string | null = source.id;
+    // Forme « <page>:s1e11 » (l'hôte n'avait pas d'identifiant exact) : si je suis sur
+    // cette même page, la liste des épisodes donne le lien.
+    const plan = /^(.+):s(\d+)e(\d+)$/.exec(source.id);
+    if (plan) {
+      const here = contentIdFromUrl('prime', location.href);
+      id = here === `prime:${plan[1]}` ? findInList(Number(plan[2]), Number(plan[3]), '') : null;
+    }
+    const url = id ? primeEpisodeUrl(location.href, id) : null;
     if (url) location.assign(url);
   },
 };

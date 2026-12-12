@@ -1,6 +1,6 @@
 {
   "name": "mellon",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Mellon — watch party : lecture synchronisée et chat",
   "scripts": {
     "build": "node scripts/build.mjs",
