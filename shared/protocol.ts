@@ -129,6 +129,12 @@ export type ClientMessage =
     }
   | { t: 'status'; status: MemberStatus; contentId: string | null }
   | { t: 'source'; source: MediaSource }
+  /**
+   * Compléter le titre de la vidéo en cours quand le serveur ne peut pas le trouver
+   * (Netflix…) : l'extension, qui voit le lecteur, l'envoie. Accepté seulement d'un
+   * membre qui regarde ce contenu, et seulement si le titre manque encore.
+   */
+  | { t: 'title'; title: string }
   | { t: 'chat'; text: string }
   | { t: 'mode'; mode: ControlMode }
   | { t: 'forceResume' }

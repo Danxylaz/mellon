@@ -220,6 +220,30 @@ describe('lecture', () => {
   });
 });
 
+describe('plateformes (extension)', () => {
+  test('titre complété par un membre qui regarde ce contenu, une seule fois', async () => {
+    const { code, hostToken } = await createRoom();
+    const host = await Client.join(code, 'Gandalf', { hostToken });
+    const guest = await Client.join(code, 'Pippin', { client: 'extension' });
+    host.send({ t: 'source', source: { kind: 'netflix', id: '80000001', url: 'https://www.netflix.com/watch/80000001' } });
+    await guest.nextRoom('source');
+    // Pas sur ce contenu : refusé (rien ne se passe).
+    guest.send({ t: 'title', title: 'Faux titre' });
+    guest.send({ t: 'status', status: 'ready', contentId: 'netflix:80000001' });
+    await guest.nextRoom('status');
+    assert.equal(guest.room.source?.title, undefined);
+    guest.send({ t: 'title', title: '  La Communauté  · S1:E1 ' });
+    const meta = await host.nextRoom('meta');
+    assert.equal(meta.room.source?.title, 'La Communauté · S1:E1');
+    // Déjà connu : on ne le remplace plus.
+    guest.send({ t: 'title', title: 'Autre' });
+    guest.send({ t: 'chat', text: 'ok' });
+    await host.next((m) => m.t === 'chat' && !m.msg.system);
+    assert.equal(host.room.source?.title, 'La Communauté · S1:E1');
+    host.close(); guest.close();
+  });
+});
+
 describe('connexions', () => {
   test('reconnexion pendant le délai de grâce : même membre, pas de « est parti »', async () => {
     const { code, hostToken } = await createRoom();

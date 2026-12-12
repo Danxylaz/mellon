@@ -76,10 +76,13 @@ export class SyncEngine {
     this.apply(true);
   }
 
-  /** Plus de lecteur (changement de vidéo en cours). */
-  detach(): void {
+  /**
+   * Plus de lecteur (changement de vidéo en cours). `contentId` : ce que l'on regarde
+   * malgré tout (extension sur un autre épisode), pour que les autres le voient.
+   */
+  detach(contentId: string | null = null): void {
     this.player = null;
-    this.contentId = null;
+    this.contentId = contentId;
     this.setStatus('loading');
     this.setAutoplayBlocked(false);
   }
@@ -267,11 +270,16 @@ export class SyncEngine {
     }
   }
 
+  private sent: { status: MemberStatus; contentId: string | null } | null = null;
+
   private setStatus(s: MemberStatus): void {
-    if (this.status === s) return;
     this.status = s;
+    if (this.sent?.status === s && this.sent.contentId === this.contentId) return;
+    this.sent = { status: s, contentId: this.contentId };
     this.client.status(s, this.contentId);
   }
+
+  get attached(): Player | null { return this.player; }
 
   private setAutoplayBlocked(b: boolean): void {
     if (this.autoplayBlocked === b) return;

@@ -1,6 +1,6 @@
 /**
  * Lecteur pour une balise <video> standard. Sert pour les vidéos hébergées sur le
- * serveur, et servira de base à l'adaptateur générique de l'extension (étape 5).
+ * serveur, et de base à tous les adaptateurs de l'extension (Netflix, Prime…).
  */
 import type { Player, PlayerEvent } from '../core/player.ts';
 
@@ -10,8 +10,10 @@ const HAVE_FUTURE_DATA = 3;
 
 export class Html5Player implements Player {
   private cb: (e: PlayerEvent) => void = () => {};
-  private readonly video: HTMLVideoElement;
-  private readonly off: (() => void)[] = [];
+  readonly video: HTMLVideoElement;
+  protected readonly off: (() => void)[] = [];
+  /** Pour les sous-classes (adaptateurs de l'extension) : signaler un événement. */
+  protected emit(e: PlayerEvent): void { this.cb(e); }
 
   constructor(video: HTMLVideoElement) {
     this.video = video;
@@ -19,13 +21,13 @@ export class Html5Player implements Player {
       video.addEventListener(type, fn);
       this.off.push(() => video.removeEventListener(type, fn));
     };
-    on('play', () => this.cb({ type: 'play' }));
-    on('pause', () => this.cb({ type: 'pause' }));
-    on('seeked', () => this.cb({ type: 'seeked' }));
-    on('ratechange', () => this.cb({ type: 'ratechange' }));
-    on('ended', () => this.cb({ type: 'ended' }));
+    on('play', () => this.emit({ type: 'play' }));
+    on('pause', () => this.emit({ type: 'pause' }));
+    on('seeked', () => this.emit({ type: 'seeked' }));
+    on('ratechange', () => this.emit({ type: 'ratechange' }));
+    on('ended', () => this.emit({ type: 'ended' }));
     for (const t of ['waiting', 'playing', 'canplay', 'canplaythrough', 'stalled', 'seeking', 'progress']) {
-      on(t, () => this.cb({ type: 'buffering' }));
+      on(t, () => this.emit({ type: 'buffering' }));
     }
   }
 

@@ -7,7 +7,7 @@ Site de **watch party** : regarder des vidéos ensemble, avec la lecture synchro
 - **YouTube** et **vidéos hébergées sur le serveur** : tout se passe sur le site, rien à installer. On partage un lien, c'est tout.
 - **Netflix, Prime Video, Crunchyroll, Disney+…** *(étape 4, à venir)* : le serveur ne diffuse **aucune** vidéo protégée et ne contourne aucun DRM. Chacun regarde avec son propre compte dans son navigateur, et une extension synchronise les lecteurs en relayant play/pause/position via le serveur.
 
-État d'avancement : ✅ 1. serveur et salons · ✅ 2. site + YouTube + chat · ✅ 3. déploiement HTTPS · ⏳ 4. extension · ⏳ 5. adaptateur générique
+État d'avancement : ✅ 1. serveur et salons · ✅ 2. site + YouTube + chat · ✅ 3. déploiement HTTPS · ✅ 4. extension (Netflix, Prime Video, Crunchyroll, Disney+) · ✅ 5. adaptateur générique
 
 ---
 
@@ -64,6 +64,8 @@ server/src/        serveur Node : HTTP (pages, API, vidéos) + WebSocket (/ws) +
 web/public/        HTML/CSS statiques
 web/src/core/      client WebSocket + moteur de synchronisation (réutilisés par l'extension)
 web/src/players/   lecteurs : YouTube (API IFrame) et <video>
+extension/         extension MV3 (Chrome/Edge + Firefox) : voir plus bas
+shared/platforms.ts  liens Netflix/Prime/… → identifiant de contenu (site ET extension)
 test/              tests
 scripts/build.mjs  build esbuild
 ```
@@ -102,6 +104,89 @@ navigateur ──https/wss──▶ Caddy :443 ──http/ws──▶ Node 127.0
 - **Pare-feu de la VM** : règles iptables ACCEPT pour tcp/80, tcp/443 et udp/443 (HTTP/3), insérées *avant* le `REJECT` par défaut d'Oracle et rendues persistantes avec `sudo netfilter-persistent save`.
 - **Pare-feu Oracle** (console : *Networking → Virtual Cloud Networks → ton VCN → Subnet → Security List → Add Ingress Rules*) : source `0.0.0.0/0`, TCP, ports `80` et `443`, plus UDP `443` en option. Deux pare-feux se suivent (Oracle puis iptables) : les deux doivent laisser passer.
 
-## Extension · Ajouter un adaptateur
+## Extension (Netflix, Prime Video, Crunchyroll, Disney+, autres sites)
 
-*Sections ajoutées aux étapes 4 et 5.*
+Mellon ne diffuse aucune vidéo protégée et ne touche à aucun DRM : **chacun regarde sur la plateforme, avec son propre compte**, et l'extension se contente de synchroniser lecture, pause, position et vitesse, comme le ferait une télécommande partagée.
+
+### Installer en mode développeur
+
+```bash
+npm run build          # produit dist/extension/chrome, dist/extension/firefox et les zips
+```
+
+- **Chrome / Edge / Brave** : `chrome://extensions` → *Mode développeur* → *Charger l'extension non empaquetée* → choisir `dist/extension/chrome`. Après une modification : `npm run build`, puis le bouton ↻ de l'extension, puis recharger l'onglet de la plateforme.
+- **Firefox (≥ 128)** : `about:debugging#/runtime/this-firefox` → *Charger un module complémentaire temporaire* → choisir `dist/extension/firefox/manifest.json` (ou le zip). Puis `about:addons` → Mellon → *Permissions* : autoriser les sites. Le module disparaît au redémarrage ; pour l'installer durablement, le faire signer gratuitement en « non listé » sur addons.mozilla.org (`npx web-ext sign --channel=unlisted`, avec une clé d'API AMO).
+- Les zips sont aussi servis par le site : page **/extension** (`dist/web/downloads/`).
+- `MELLON_SERVER=http://localhost:3000 npm run build` : extension qui vise un serveur local (le pont du site est alors injecté sur `http://localhost/*`).
+
+### Utilisation
+
+1. Sur le site, l'hôte colle le lien de l'épisode (`https://www.netflix.com/watch/…`) dans « Que regarde-t-on ? ».
+2. Chacun clique **« Ouvrir sur Netflix et synchroniser »** : l'extension ouvre l'onglet, déjà relié au salon. L'onglet du site passe la main (« Tu es dans un autre onglet ») : on reste **une seule personne** dans le salon, avec le même rôle d'hôte.
+3. Le panneau Mellon (participants, attente, chat) s'affiche par-dessus la vidéo. Il se replie (›) et suit le plein écran.
+4. Quand l'hôte passe à l'épisode suivant, la source du salon change ; ceux qui sont restés en arrière voient « Le salon regarde… » avec un bouton **Y aller**.
+
+Sans passer par le site : ouvrir la vidéo, cliquer l'icône Mellon, coller le code (ou le lien) du salon. Sur un site sans adaptateur dédié, le popup demande l'accès **à ce site seulement**, puis injecte l'adaptateur générique.
+
+### Architecture de l'extension
+
+```
+extension/
+  manifest.json            manifeste MV3 commun (le build en dérive la version Firefox)
+  src/background.ts        service worker : liaison onglet ↔ salon, relais WebSocket, arbitrage des cadres
+  src/content.ts           dans la page : adaptateur + MellonClient + SyncEngine + panneau
+  src/port-socket.ts       « WebSocket » qui passe par le service worker
+  src/overlay.ts/.css      panneau (shadow DOM fermé)
+  src/bridge.ts            sur le site Mellon : signale l'extension, relaie « ouvrir sur Netflix »
+  src/popup.ts + popup/    popup de l'icône
+  src/main-world/netflix.ts  script exécuté DANS la page Netflix (accès à son API interne)
+  src/adapters/            un fichier par site
+```
+
+Points clés, et pourquoi :
+
+- **Le même moteur que le site.** `content.ts` réutilise `MellonClient` et `SyncEngine` sans modification : l'extension n'a qu'à fournir un `Player`. Toute l'anti-boucle (règle de contradiction, fenêtres de suppression, détection des sauts) est donc commune et testée une fois.
+- **WebSocket relayé par le service worker.** La page Netflix impose sa CSP, qui peut interdire de se connecter à un autre domaine ; le service worker n'y est pas soumis. `PortSocket` imite un WebSocket au-dessus d'un `runtime.Port`. Si Chrome arrête le service worker, le port se ferme, et le client se reconnecte comme après une coupure réseau (même `clientId`, donc même membre).
+- **Un seul cadre par onglet.** Sur Crunchyroll, la vidéo est dans une iframe d'un autre domaine (`all_frames: true`). Le cadre qui trouve la vidéo demande la session (`claim`) au service worker, qui n'en accorde qu'une par onglet. L'iframe ne voit pas l'URL de la page (l'épisode) : le service worker la lui transmet (`tabs.onUpdated`).
+- **Netflix** plante si l'on modifie `video.currentTime`. `main-world/netflix.ts` est déclaré avec `"world": "MAIN"` : il tourne dans le contexte JavaScript de la page, où vit `window.netflix`, et appelle `videoPlayer.seek(ms)`. Le script de contenu lui parle par `CustomEvent` (détail en JSON, seul format qui passe proprement d'un monde à l'autre, y compris sous Firefox).
+- **Changement d'épisode (applis « SPA »).** L'URL change sans rechargement et la balise `<video>` est remplacée : `content.ts` vérifie chaque seconde l'URL et la vidéo, et rebranche le lecteur. Le lecteur n'est branché sur le moteur **que si l'on regarde le contenu du salon** (même `kind:id`) ; sinon on se déclare « chargement » avec son `contentId`, ce qui affiche l'avertissement chez tout le monde.
+- **Qui peut changer d'épisode ?** Une navigation *pendant* la session, par quelqu'un qui a le contrôle, devient la nouvelle source. Arriver dans le salon sur un autre épisode ne change rien (sinon un invité écraserait le choix de l'hôte en entrant).
+- **Titres.** Le serveur ne peut pas connaître le titre d'un épisode Netflix ; l'extension, qui voit le lecteur, l'envoie (`{ t: 'title' }`), accepté seulement d'un membre qui regarde ce contenu et seulement si le titre manque.
+- **Publicités.** Chaque adaptateur fournit `isAd()` (indicateur « Publicité » visible, ou autre vidéo qui joue pendant que la principale est arrêtée). Pendant une pub, le membre est en statut `ad` : le salon l'attend, comme pour un chargement.
+- **Clavier.** Netflix réagit à Espace, F, flèches… Les événements clavier qui viennent du panneau sont arrêtés dès la capture sur `window` : la page ne les voit pas, mais le texte s'écrit quand même (on n'annule pas l'action par défaut).
+- **Permissions.** Uniquement les domaines des plateformes + le site Mellon. Les autres sites : `activeTab` et permission optionnelle demandée site par site. `storage.session` garde la liaison onglet ↔ salon (effacée à la fermeture du navigateur).
+
+### Tests
+
+Le test de bout en bout (Playwright, non versionné) charge la vraie extension dans Chromium et sert de **fausses pages sous les vrais domaines** (`netflix.com` avec une fausse API `window.netflix`, `crunchyroll.com` avec l'iframe `static.crunchyroll.com`, un site quelconque) : 23 vérifications (passage de main site → onglet, titre, play/saut via l'API Netflix, pause d'un invité refusée, publicité, chat et isolation du clavier, épisode suivant, iframe Crunchyroll, adaptateur générique).
+
+**Pas testé sur les vraies plateformes** (impossible depuis le serveur : comptes et DRM). Les sélecteurs (titre Netflix, indicateurs de pub, conteneurs Prime/Disney+) sont des meilleures estimations : ce sont eux qu'il faudra ajuster si une plateforme change son interface. Ouvre la console de l'onglet (F12) : les erreurs de l'extension y apparaissent.
+
+## Ajouter un adaptateur
+
+Exemple : un site `exemple.tv` dont les pages de lecture sont `https://exemple.tv/regarder/<id>`.
+
+1. **Règle d'URL** (si le site doit être reconnu par le site Mellon et avoir ses propres identifiants) : ajouter `'exempletv'` à `SourceKind` dans `shared/protocol.ts` (et à `KINDS` dans `server/src/validate.ts`), puis une règle dans `RULES` de `shared/platforms.ts` :
+   ```ts
+   { kind: 'exempletv', host: /(^|\.)exemple\.tv$/, id: (u) => first(/\/regarder\/(\w+)/, u.pathname) },
+   ```
+2. **Adaptateur** `extension/src/adapters/exempletv.ts` :
+   ```ts
+   import { anyVisible, mainVideo, PlatformPlayer, urlBased, type Adapter } from './base.ts';
+
+   export const exempletv: Adapter = {
+     kind: 'exempletv',
+     name: 'Exemple TV',
+     matches: (loc) => /(^|\.)exemple\.tv$/.test(loc.hostname),
+     // La plus grande <video> chargée, d'au moins 60 s (évite bandes-annonces et pubs).
+     detectVideo: () => mainVideo([...document.querySelectorAll('video')], 60),
+     createPlayer: (video) => new PlatformPlayer(video, { isAd: () => anyVisible('.ad-countdown') }),
+     ...urlBased('exempletv'), // contentId() et source() d'après la règle d'URL
+   };
+   ```
+   Si le site n'aime pas qu'on touche à la balise `<video>` (comme Netflix), hériter de `PlatformPlayer` et redéfinir `play/pause/seek` (voir `adapters/netflix.ts`).
+3. L'ajouter à `ADAPTERS` dans `extension/src/adapters/index.ts` (avant `generic`).
+4. Déclarer le domaine dans `extension/manifest.json` : `host_permissions` et `content_scripts[].matches` (`"all_frames": true` si la vidéo est dans une iframe).
+5. `npm run build`, recharger l'extension, et tester avec deux navigateurs.
+
+Sans tout ça, l'**adaptateur générique** fonctionne déjà sur la plupart des sites (icône Mellon → *Activer sur cette page*).

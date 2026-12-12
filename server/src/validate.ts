@@ -51,6 +51,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       return isStr(m.text, 2000) ? { t: 'chat', text: m.text } : null;
     case 'mode':
       return MODES.includes(m.mode as ControlMode) ? { t: 'mode', mode: m.mode as ControlMode } : null;
+    case 'title':
+      return isStr(m.title, 200) && m.title.trim() ? { t: 'title', title: m.title } : null;
     case 'forceResume':
       return { t: 'forceResume' };
     case 'transferHost':

@@ -10,8 +10,25 @@ import {
   type MediaSource, type MemberStatus, type RoomChangeCause, type RoomSnapshot, type ServerMessage,
 } from '../../../shared/protocol.ts';
 
+/**
+ * Le strict nécessaire d'un WebSocket. Le site utilise le vrai ; l'extension passe un
+ * « faux » qui relaie les messages via son service worker (voir extension/src/port-socket.ts).
+ */
+export interface SocketLike {
+  readonly readyState: number;
+  onopen: (() => void) | null;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  onclose: (() => void) | null;
+  send(data: string): void;
+  close(): void;
+}
+
+const OPEN = 1; // WebSocket.OPEN
+
 export interface ClientOptions {
   url: string;
+  /** Fabrique de socket (par défaut : un vrai WebSocket). */
+  socket?: (url: string) => SocketLike;
   room: string;
   name: string;
   clientId: string;
@@ -37,7 +54,7 @@ export class MellonClient {
   you: string | null = null;
   state: ConnectionState = 'closed';
 
-  private ws: WebSocket | null = null;
+  private ws: SocketLike | null = null;
   private listeners: { [K in keyof Events]?: Events[K][] } = {};
   private retry = 0;
   private stopped = false;
@@ -70,7 +87,7 @@ export class MellonClient {
   connect(): void {
     this.stopped = false;
     this.setState('connecting');
-    const ws = new WebSocket(this.opts.url);
+    const ws: SocketLike = this.opts.socket ? this.opts.socket(this.opts.url) : (new WebSocket(this.opts.url) as unknown as SocketLike);
     this.ws = ws;
 
     ws.onopen = () => {
@@ -107,6 +124,7 @@ export class MellonClient {
 
   close(): void {
     this.stopped = true;
+    this.setState('closed');
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.ws?.close();
   }
@@ -151,7 +169,7 @@ export class MellonClient {
   private ping(): void { this.raw({ t: 'ping', c: Date.now() }); }
 
   private raw(msg: ClientMessage): void {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+    if (this.ws?.readyState === OPEN) this.ws.send(JSON.stringify(msg));
   }
 
   // ------------------------------------------------------------------ actions
@@ -166,6 +184,7 @@ export class MellonClient {
   }
 
   setSource(source: MediaSource): void { this.raw({ t: 'source', source }); }
+  sendTitle(title: string): void { this.raw({ t: 'title', title }); }
   chat(text: string): void { this.raw({ t: 'chat', text }); }
   setMode(mode: ControlMode): void { this.raw({ t: 'mode', mode }); }
   forceResume(): void { this.raw({ t: 'forceResume' }); }

@@ -5,13 +5,14 @@
  * reçu, on redessine l'interface et, si la vidéo a changé, on recrée le lecteur et on
  * le branche sur le moteur de synchronisation (SyncEngine).
  */
+import { PLATFORM_LABEL, parsePlatformUrl } from '../../shared/platforms.ts';
 import type { ChatMessage, MediaSource, MemberInfo, MemberStatus, RoomChangeCause, RoomSnapshot } from '../../shared/protocol.ts';
 import { MellonClient } from './core/client.ts';
 import type { Player } from './core/player.ts';
 import { SyncEngine } from './core/sync-engine.ts';
 import { Html5Player } from './players/html5.ts';
 import { YouTubePlayer } from './players/youtube.ts';
-import { $, extractRoomCode, hueFor, formatSize, formatTime, h, randomId, store, toast } from './ui.ts';
+import { $, extractRoomCode, hueFor, formatSize, formatTime, h, linkify, randomId, store, toast } from './ui.ts';
 import { parseYouTube } from './youtube-url.ts';
 
 const code = extractRoomCode(location.pathname) ?? '';
@@ -27,11 +28,10 @@ const STATUS_LABEL: Record<MemberStatus, string> = {
   buffering: 'mise en mémoire tampon…',
   ad: 'publicité en cours',
 };
-const PLATFORM_LABEL: Record<string, string> = {
-  netflix: 'Netflix', prime: 'Prime Video', crunchyroll: 'Crunchyroll', disney: 'Disney+', generic: 'un autre site',
-};
 
 let client: MellonClient;
+let myName = '';
+let myClientId = '';
 let engine: SyncEngine;
 let player: Player | null = null;
 let currentKey: string | null = null;
@@ -54,9 +54,11 @@ async function main(): Promise<void> {
   // Le pseudo est demandé à chaque arrivée. Bonus : ce clic compte comme une
   // « interaction utilisateur », ce qui autorise le navigateur à lancer la vidéo avec le son.
   const name = await askName(info.members);
+  myName = name;
 
   let clientId = store.get('mellon.clientId', true);
   if (!clientId) store.set('mellon.clientId', (clientId = randomId()), true);
+  myClientId = clientId;
 
   client = new MellonClient({
     url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
@@ -75,7 +77,7 @@ async function main(): Promise<void> {
   client.on('history', (msgs) => { messages.replaceChildren(); msgs.forEach(addMessage); });
   client.on('chat', addMessage);
   client.on('notice', (msg) => toast(msg));
-  client.on('fatal', (msg) => fatal(msg));
+  client.on('fatal', (msg, errCode) => (errCode === 'replaced' ? handedOff() : fatal(msg)));
   client.on('connection', (state) => {
     $('conn').dataset.state = state;
     $('conn').title = state === 'open' ? 'Connecté' : state === 'connecting' ? 'Connexion…' : 'Déconnecté';
@@ -151,13 +153,8 @@ async function loadSource(source: MediaSource | null): Promise<void> {
       playerBox.replaceChildren(video);
       p = await Html5Player.create(video);
     } else {
-      // Netflix, Prime… : pas de lecteur sur le site, c'est l'extension qui synchronise (étape 4).
-      playerBox.replaceChildren(h('div', { class: 'player-message' },
-        h('div', {},
-          h('p', {}, `Ce salon regarde sur ${PLATFORM_LABEL[source.kind] ?? source.kind}.`),
-          h('p', {}, 'Chacun lance la vidéo dans son navigateur, avec son propre compte ; l’extension Mellon synchronise la lecture.'),
-          h('p', {}, h('a', { href: '/extension' }, 'Installer l’extension Mellon')))));
-      return;
+      // Netflix, Prime… : pas de lecteur sur le site, c'est l'extension qui synchronise.
+      return renderPlatform(source);
     }
     if (generation !== loadGeneration) return p.destroy(); // une autre vidéo a été choisie entre-temps
     player = p;
@@ -165,6 +162,53 @@ async function loadSource(source: MediaSource | null): Promise<void> {
   } catch (err) {
     if (generation === loadGeneration) playerError(err instanceof Error ? err.message : String(err));
   }
+}
+
+/**
+ * Source sur une plateforme : chacun la regarde dans un onglet de la plateforme, avec
+ * son compte, et l'extension synchronise. Le bouton demande à l'extension d'ouvrir cet
+ * onglet en lui confiant NOTRE place dans le salon (même clientId, même jeton d'hôte) :
+ * on reste une seule personne dans la liste, et ce sera l'onglet de la plateforme qui
+ * parlera au serveur (cet onglet-ci recevra « replaced » et passera la main).
+ */
+function renderPlatform(source: MediaSource): void {
+  const where = source.kind === 'generic' ? (source.title || 'un autre site') : PLATFORM_LABEL[source.kind] ?? source.kind;
+  const hasExtension = !!document.documentElement.dataset.mellonExtension;
+  const status = h('p', { class: 'muted', role: 'status' });
+  const body: (Node | string)[] = [
+    h('p', { class: 'platform-title' }, source.title && source.kind !== 'generic' ? `« ${source.title} » sur ${where}` : `Ce salon regarde sur ${where}.`),
+    h('p', { class: 'muted' }, 'Chacun regarde dans son navigateur, avec son propre compte ; l’extension Mellon synchronise la lecture et affiche le chat par-dessus la vidéo.'),
+  ];
+  if (hasExtension && source.url) {
+    body.push(h('button', {
+      class: 'btn primary', type: 'button',
+      onclick: () => {
+        window.postMessage({
+          source: 'mellon-site', type: 'open', url: source.url,
+          binding: { room: code, name: myName, clientId: myClientId, hostToken: store.get(`mellon.host.${code}`) ?? undefined },
+        }, location.origin);
+        status.textContent = source.kind === 'generic'
+          ? 'Onglet ouvert. Clique sur l’icône Mellon dans cet onglet, puis « Activer sur cette page ».'
+          : 'Onglet ouvert : lance la lecture, Mellon s’occupe du reste.';
+      },
+    }, `Ouvrir ${source.kind === 'generic' ? 'la page' : `sur ${where}`} et synchroniser`), status);
+  } else if (!hasExtension) {
+    body.push(h('a', { class: 'btn primary', href: '/extension' }, 'Installer l’extension Mellon'),
+      h('p', { class: 'muted' }, 'Une fois installée, recharge cette page.'));
+  }
+  playerBox.replaceChildren(h('div', { class: 'player-message platform' }, h('div', {}, ...body)));
+}
+
+/** Notre place dans le salon a été reprise par l'extension (ou un autre onglet). */
+function handedOff(): void {
+  engine.detach();
+  player?.destroy();
+  player = null;
+  for (const d of document.querySelectorAll('dialog')) d.close();
+  $('room').replaceWith(h('main', { class: 'gone' },
+    h('h1', {}, 'Tu es dans un autre onglet'),
+    h('p', { class: 'muted' }, 'Ta place dans le salon est passée dans un autre onglet (par exemple celui de la plateforme, avec l’extension Mellon). Le chat continue là-bas.'),
+    h('button', { class: 'btn primary', type: 'button', onclick: () => location.reload() }, 'Reprendre ici')));
 }
 
 function playerError(message: string): void {
@@ -298,6 +342,27 @@ function buildPicker(): HTMLElement {
     },
   }, ytInput, h('button', { class: 'btn primary', type: 'submit' }, 'Regarder'));
 
+  const pfInput = h('input', { type: 'url', placeholder: 'https://www.netflix.com/watch/…', 'aria-label': 'Lien de la plateforme', required: true });
+  const pfError = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const platformForm = h('form', {
+    class: 'picker-row',
+    onsubmit: (e: Event) => {
+      e.preventDefault();
+      // Un lien YouTube collé ici marche aussi : on le joue directement sur le site.
+      const yt = parseYouTube(pfInput.value);
+      if (yt) return client.setSource({ kind: 'youtube', id: yt.id, url: `https://www.youtube.com/watch?v=${yt.id}` });
+      const source = parsePlatformUrl(pfInput.value);
+      if (!source) {
+        pfError.textContent = /netflix|primevideo|amazon|crunchyroll|disneyplus/i.test(pfInput.value)
+          ? 'Ouvre l’épisode ou le film sur la plateforme, puis copie le lien de la page de lecture.'
+          : 'Ce n’est pas un lien valide.';
+        pfError.hidden = false;
+        return;
+      }
+      client.setSource(source);
+    },
+  }, pfInput, h('button', { class: 'btn primary', type: 'submit' }, 'Choisir'));
+
   const files = h('ul', { class: 'files' }, h('li', { class: 'hint' }, 'Chargement…'));
   void fetch(`/api/rooms/${code}/media`).then((r) => r.json()).then(({ files: list }: { files: { path: string; size: number }[] }) => {
     if (!list.length) {
@@ -316,8 +381,10 @@ function buildPicker(): HTMLElement {
   return h('div', { class: 'picker' },
     h('section', { class: 'picker-section' }, h('h3', {}, 'YouTube'), ytForm, ytError),
     h('section', { class: 'picker-section' }, h('h3', {}, 'Vidéos du serveur'), files),
-    h('section', { class: 'picker-section' }, h('h3', {}, 'Netflix, Prime Video, Crunchyroll, Disney+'),
-      h('p', { class: 'hint' }, 'Bientôt, avec l’extension Mellon : chacun regarde avec son propre compte, la lecture reste synchronisée.')),
+    h('section', { class: 'picker-section' }, h('h3', {}, 'Netflix, Prime Video, Crunchyroll, Disney+… (extension)'),
+      platformForm,
+      h('p', { class: 'hint' }, 'Colle le lien de la page de lecture. Chacun regarde avec son propre compte ; ',
+        h('a', { href: '/extension' }, 'l’extension Mellon'), ' synchronise. Un lien d’un autre site utilise l’adaptateur générique.')),
   );
 }
 
@@ -348,19 +415,6 @@ function addMessage(msg: ChatMessage): void {
       h('p', { class: 'msg-text' }, ...linkify(msg.text))));
   }
   if (atBottom || msg.from === client.you) messages.scrollTop = messages.scrollHeight;
-}
-
-/** Transforme les liens http(s) en <a>, sans jamais interpréter de HTML. */
-function linkify(text: string): (string | Node)[] {
-  const out: (string | Node)[] = [];
-  let last = 0;
-  for (const m of text.matchAll(/https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]/g)) {
-    out.push(text.slice(last, m.index));
-    out.push(h('a', { href: m[0], target: '_blank', rel: 'noopener noreferrer' }, m[0]));
-    last = m.index! + m[0].length;
-  }
-  out.push(text.slice(last));
-  return out;
 }
 
 // ------------------------------------------------------------------ divers

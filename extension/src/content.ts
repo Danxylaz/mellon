@@ -1,0 +1,292 @@
+/**
+ * Script de contenu : tourne dans les pages des plateformes (et dans leurs iframes).
+ *
+ * Il réutilise tel quel le cœur du site :
+ *   MellonClient (protocole) + SyncEngine (synchronisation) + un Player (l'adaptateur).
+ * Seule différence : le WebSocket passe par le service worker (PortSocket).
+ *
+ * Déroulé :
+ *  1. on demande au service worker si cet onglet est relié à un salon ;
+ *  2. si oui, on cherche la vidéo chaque seconde ; dès qu'on la trouve, on demande à
+ *     porter la session (un seul cadre par onglet) ;
+ *  3. la session se connecte au salon, affiche le panneau, et ne branche le lecteur sur
+ *     le moteur que si l'on regarde LE MÊME contenu que le salon. Sinon elle affiche
+ *     « le salon regarde autre chose » avec un lien pour y aller.
+ */
+import { sourceKey, PLATFORM_LABEL } from '../../shared/platforms.ts';
+import type { RoomChangeCause } from '../../shared/protocol.ts';
+import { MellonClient } from '../../web/src/core/client.ts';
+import type { Player } from '../../web/src/core/player.ts';
+import { SyncEngine } from '../../web/src/core/sync-engine.ts';
+import { adapterFor } from './adapters/index.ts';
+import type { Adapter } from './adapters/base.ts';
+import { ext } from './api.ts';
+import type { Binding, CtlDown, CtlUp } from './messages.ts';
+import { Overlay, type Notice } from './overlay.ts';
+import { PortSocket } from './port-socket.ts';
+
+const FLAG = '__mellonContent';
+const w = window as unknown as Record<string, unknown>;
+// Le script peut être injecté deux fois (manifeste + popup) : une seule instance.
+if (!w[FLAG]) {
+  w[FLAG] = true;
+  start(adapterFor(location));
+}
+
+function start(adapter: Adapter): void {
+  const isTop = window === window.top;
+  let binding: Binding | null = null;
+  let tabUrl = isTop ? location.href : '';
+  let tabTitle = isTop ? document.title : '';
+  let session: Session | null = null;
+  let claiming = false;
+  let ctl: chrome.runtime.Port | null = null;
+  let dead = false;
+
+  const post = (m: CtlUp) => { try { ctl?.postMessage(m); } catch { /* reconnexion en cours */ } };
+
+  function connect(): void {
+    try {
+      ctl = ext.runtime.connect({ name: 'ctl' });
+    } catch {
+      // Extension rechargée ou désinstallée : ce script est orphelin, on range tout.
+      dead = true;
+      session?.stop();
+      session = null;
+      return;
+    }
+    ctl.onMessage.addListener((m: CtlDown) => {
+      if (m.t === 'binding') {
+        if (!isTop) { tabUrl = m.tabUrl; tabTitle = m.tabTitle; }
+        if (!sameBinding(binding, m.binding)) {
+          const had = !!session || claiming;
+          session?.stop();
+          session = null;
+          if (had) post({ t: 'release' });
+          claiming = false;
+          binding = m.binding;
+        } else if (session) {
+          post({ t: 'claim', adapter: adapter.name }); // service worker redémarré : on se réannonce
+        }
+      } else if (m.t === 'tabUrl') {
+        if (!isTop) { tabUrl = m.url; tabTitle = m.title; }
+      } else if (m.t === 'granted') {
+        claiming = false;
+        if (m.ok && binding && !session) {
+          session = new Session(binding, adapter, () => post({ t: 'leave' }));
+        }
+      }
+    });
+    // Service worker arrêté (Chrome le fait au bout de 30 s d'inactivité) : on se reconnecte.
+    ctl.onDisconnect.addListener(() => { ctl = null; claiming = false; if (!dead) setTimeout(connect, 1000); });
+  }
+  connect();
+
+  setInterval(() => {
+    if (dead || !binding) return;
+    if (isTop) { tabUrl = location.href; tabTitle = document.title; }
+    const video = adapter.detectVideo();
+    if (!session) {
+      if (video && !claiming && ctl) {
+        claiming = true;
+        post({ t: 'claim', adapter: adapter.name });
+      }
+      return;
+    }
+    session.update(video, tabUrl, tabTitle);
+  }, 1000);
+}
+
+function sameBinding(a: Binding | null, b: Binding | null): boolean {
+  return a === b || (!!a && !!b && a.server === b.server && a.room === b.room && a.clientId === b.clientId && a.name === b.name);
+}
+
+// ------------------------------------------------------------------ session
+
+class Session {
+  private readonly client: MellonClient;
+  private readonly engine: SyncEngine;
+  private readonly overlay: Overlay;
+  private player: Player | null = null;
+  private video: HTMLVideoElement | null = null;
+  private cid: string | null = null;
+  /** Contenu vu au tour précédent (undefined : pas encore observé). Sert à repérer une navigation. */
+  private lastCid: string | null | undefined = undefined;
+  private tabUrl = '';
+  private tabTitle = '';
+  private autoplayBlocked = false;
+  private fatal: { message: string; code: string } | null = null;
+  private readonly roomUrl: string;
+
+  constructor(binding: Binding, private readonly adapter: Adapter, private readonly onLeave: () => void) {
+    this.roomUrl = `${binding.server}/r/${binding.room}`;
+    this.client = new MellonClient({
+      url: `${binding.server.replace(/^http/, 'ws')}/ws`,
+      socket: (url) => new PortSocket(url),
+      room: binding.room,
+      name: binding.name,
+      clientId: binding.clientId,
+      hostToken: binding.hostToken,
+      client: 'extension',
+    });
+    // Ordre important : ce gestionnaire passe AVANT celui du moteur (enregistré dans son
+    // constructeur), pour débrancher le lecteur avant qu'un nouvel état ne lui soit appliqué.
+    this.client.on('room', (_room, cause) => this.onRoom(cause));
+    this.engine = new SyncEngine(this.client, {
+      onAutoplayBlocked: (b) => { this.autoplayBlocked = b; this.render(); },
+      onRefused: (msg) => this.overlay.toast(msg),
+    });
+    this.overlay = new Overlay({
+      roomCode: binding.room,
+      roomUrl: this.roomUrl,
+      onChat: (text) => this.client.chat(text),
+      onLeave: () => this.onLeave(),
+    });
+    this.client.on('history', (msgs) => this.overlay.setHistory(msgs));
+    this.client.on('chat', (msg) => this.overlay.addMessage(msg));
+    this.client.on('notice', (msg) => this.overlay.toast(msg));
+    this.client.on('connection', () => this.render());
+    this.client.on('fatal', (message, code) => { this.fatal = { message, code }; this.engine.detach(); this.render(); });
+    this.client.connect();
+  }
+
+  /** Appelé chaque seconde : vidéo actuelle et URL de l'onglet. */
+  update(video: HTMLVideoElement | null, tabUrl: string, tabTitle: string): void {
+    this.tabUrl = tabUrl;
+    this.tabTitle = tabTitle;
+    // Netflix & co remplacent la balise <video> à chaque épisode : on suit.
+    if (video !== this.video) {
+      this.engine.detach(this.cid);
+      this.player?.destroy();
+      this.video = video;
+      this.player = video ? this.adapter.createPlayer(video) : null;
+    }
+    this.cid = this.adapter.contentId(tabUrl);
+    this.followNavigation();
+    this.sync();
+    this.render();
+  }
+
+  private onRoom(cause: RoomChangeCause): void {
+    // Nouvelle source choisie : le serveur a remis tout le monde en « chargement ».
+    if (cause === 'source') this.engine.detach(this.cid);
+    this.sync();
+    this.render();
+  }
+
+  /**
+   * L'hôte (ou n'importe qui en mode « tout le monde ») passe à l'épisode suivant ou
+   * lance autre chose sur la plateforme : ça devient la vidéo du salon. On ne réagit
+   * qu'à une vraie navigation pendant la session (pas à l'arrivée dans le salon,
+   * sinon un invité pourrait écraser le choix de l'hôte en rejoignant).
+   */
+  private followNavigation(): void {
+    const room = this.client.room;
+    if (!room || this.fatal || this.cid === this.lastCid) return;
+    const navigated = this.lastCid !== undefined;
+    this.lastCid = this.cid;
+    if (!this.cid || this.cid === sourceKey(room.source) || !this.client.canControl) return;
+    if (navigated || !room.source) {
+      const src = this.adapter.source(this.tabUrl, this.tabTitle);
+      if (src) this.client.setSource(src);
+    }
+  }
+
+  /** Branche le lecteur sur le moteur seulement si l'on regarde le contenu du salon. */
+  private sync(): void {
+    const room = this.client.room;
+    const same = !!this.player && !!this.cid && !!room && !this.fatal && sourceKey(room.source) === this.cid;
+    if (same) {
+      if (this.engine.attached !== this.player) this.engine.attach(this.player!, this.cid);
+      this.offerTitle();
+    } else {
+      this.engine.detach(this.cid);
+    }
+  }
+
+  private titleSentFor: string | null = null;
+
+  /** Le salon ne connaît pas le titre (lien Netflix collé sur le site) : on le lui donne. */
+  private offerTitle(): void {
+    const s = this.client.room?.source;
+    if (!s || s.title || this.titleSentFor === this.cid) return;
+    const title = this.adapter.source(this.tabUrl, this.tabTitle)?.title;
+    if (!title) return;
+    this.titleSentFor = this.cid;
+    this.client.sendTitle(title);
+  }
+
+  private render(): void {
+    const room = this.client.room;
+    const notices: Notice[] = [];
+    const key = sourceKey(room?.source);
+
+    if (this.fatal) {
+      notices.push(this.fatal.code === 'replaced'
+        ? { text: 'Ta place dans le salon a été reprise depuis un autre onglet.', tone: 'warn', actions: [
+            { label: 'Reprendre ici', primary: true, run: () => { this.fatal = null; this.client.connect(); this.render(); } },
+            { label: 'Quitter', run: () => this.onLeave() }] }
+        : { text: this.fatal.message, tone: 'error', actions: [{ label: 'Quitter', run: () => this.onLeave() }] });
+    } else if (this.client.state !== 'open') {
+      notices.push({ text: 'Connexion au salon…', tone: 'warn' });
+    } else if (room) {
+      if (this.autoplayBlocked) {
+        notices.push({ text: 'Le navigateur a bloqué la lecture automatique.', actions: [
+          { label: 'Rejoindre la lecture', primary: true, run: () => this.engine.userResume() }] });
+      }
+      if (!room.source) {
+        notices.push({ text: this.client.canControl
+          ? 'Lance une vidéo : elle deviendra celle du salon.'
+          : 'L’hôte n’a pas encore choisi quoi regarder.' });
+      } else if (key !== this.cid) {
+        notices.push(this.elsewhere());
+      } else if (!this.player) {
+        notices.push({ text: 'Lance la lecture : Mellon se calera sur le salon.' });
+      }
+      if (room.waiting) {
+        const names = room.waiting.blockers
+          .map((id) => room.members.find((m) => m.id === id))
+          .map((m) => (m ? (m.id === this.client.you ? 'toi' : m.name) : '…'));
+        const left = Math.max(0, Math.ceil((room.waiting.deadline - this.client.clock.now()) / 1000));
+        notices.push({
+          text: `En attente de ${names.join(', ')} — reprise dans ${left} s.`,
+          actions: this.client.canControl ? [{ label: 'Continuer sans attendre', run: () => this.client.forceResume() }] : [],
+        });
+      }
+      const off = room.members.filter((m) => m.connected && m.id !== this.client.you && m.contentId && key && m.contentId !== key);
+      if (off.length && key === this.cid) {
+        notices.push({ text: `⚠ ${off.map((m) => m.name).join(', ')} ne regarde pas la même chose.`, tone: 'warn' });
+      }
+    }
+    this.overlay.render({ room, you: this.client.you, connection: this.client.state, notices });
+  }
+
+  /** Le salon regarde autre chose que cet onglet. */
+  private elsewhere(): Notice {
+    const s = this.client.room!.source!;
+    const title = s.title || s.id;
+    const actions: Notice['actions'] = [];
+    let text: string;
+    if (s.kind === 'youtube' || s.kind === 'file') {
+      text = `Le salon regarde « ${title} » sur le site Mellon.`;
+      actions.push({ label: 'Ouvrir le salon', primary: true, href: this.roomUrl });
+    } else if (s.kind !== this.adapter.kind && s.kind !== 'generic') {
+      text = `Le salon regarde « ${title} » sur ${PLATFORM_LABEL[s.kind] ?? s.kind}.`;
+      if (s.url) actions.push({ label: 'Y aller', primary: true, href: s.url });
+    } else {
+      text = `Le salon regarde « ${title} ».`;
+      if (s.url) actions.push({ label: 'Y aller', primary: true, href: s.url });
+    }
+    // Celui qui contrôle peut aussi imposer ce qu'il regarde.
+    const mine = this.cid ? this.adapter.source(this.tabUrl, this.tabTitle) : null;
+    if (mine && this.client.canControl) actions.push({ label: 'Regarder ceci à la place', run: () => this.client.setSource(mine) });
+    return { text, tone: 'warn', actions };
+  }
+
+  stop(): void {
+    this.client.close();
+    this.engine.destroy();
+    this.player?.destroy();
+    this.overlay.destroy();
+  }
+}

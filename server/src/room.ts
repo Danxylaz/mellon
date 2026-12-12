@@ -13,6 +13,12 @@ import {
 } from '../../shared/protocol.ts';
 import { expectedPosition } from '../../shared/playback.ts';
 import { TokenBucket } from './limits.ts';
+
+/** « Aragorn a choisi un épisode Netflix » quand on n'a pas (encore) le titre. */
+const PLATFORM_NOUN: Partial<Record<MediaSource['kind'], string>> = {
+  netflix: 'un contenu Netflix', prime: 'un contenu Prime Video', crunchyroll: 'un épisode Crunchyroll',
+  disney: 'un contenu Disney+', generic: 'une vidéo sur un autre site',
+};
 import { cleanName } from './validate.ts';
 
 export interface Sink {
@@ -163,6 +169,7 @@ export class Room {
       case 'control': return this.onControl(m, msg);
       case 'status': return this.onStatus(m, msg.status, msg.contentId);
       case 'source': return this.onSource(m, msg.source);
+      case 'title': return this.onTitle(m, msg.title);
       case 'chat': return this.onChat(m, msg.text);
       case 'mode': return this.onMode(m, msg.mode);
       case 'forceResume': return this.onForceResume(m);
@@ -243,18 +250,27 @@ export class Room {
     this.broadcast('source', m.id);
 
     // Titre manquant (lien YouTube) : on le cherche, puis on complète l'annonce.
-    if (source.title || !this.opts.resolveTitle) {
-      this.system(`${m.name} a choisi : ${source.title || source.id}`);
-      return;
-    }
+    // Pour Netflix & co, impossible côté serveur : l'extension l'enverra (onTitle).
+    const announce = (title: string | undefined) =>
+      this.system(title ? `${m.name} a choisi : ${title}` : `${m.name} a choisi ${PLATFORM_NOUN[source.kind] ?? `: ${source.id}`}`);
+    if (source.title || !this.opts.resolveTitle) return announce(source.title);
     void this.opts.resolveTitle(source).catch(() => undefined).then((title) => {
       if (this.source !== source) return; // une autre vidéo a été choisie entre-temps
       if (title) {
         this.source = { ...source, title: title.slice(0, 200) };
         this.broadcast('meta', null);
       }
-      this.system(`${m.name} a choisi : ${title || source.id}`);
+      announce(title);
     });
+  }
+
+  private onTitle(m: Member, raw: string): void {
+    const s = this.source;
+    const title = cleanName(raw, 200);
+    if (!s || s.title || !title || m.contentId !== `${s.kind}:${s.id}`) return;
+    this.source = { ...s, title };
+    this.broadcast('meta', m.id);
+    this.system(`On regarde : ${title}`);
   }
 
   private onChat(m: Member, raw: string): void {

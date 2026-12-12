@@ -74,3 +74,16 @@ export function formatSize(bytes: number): string {
   if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} Mo`;
   return `${Math.round(bytes / 1e3)} Ko`;
 }
+
+/** Transforme les liens http(s) en <a>, sans jamais interpréter de HTML. */
+export function linkify(text: string): (string | Node)[] {
+  const out: (string | Node)[] = [];
+  let last = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]/g)) {
+    out.push(text.slice(last, m.index));
+    out.push(h('a', { href: m[0], target: '_blank', rel: 'noopener noreferrer' }, m[0]));
+    last = m.index! + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out;
+}
