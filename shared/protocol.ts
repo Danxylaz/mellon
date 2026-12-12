@@ -153,7 +153,7 @@ export type ServerMessage =
 
 export type RoomChangeCause =
   | 'join' | 'leave' | 'members' | 'control' | 'status' | 'wait' | 'resume'
-  | 'source' | 'mode' | 'host';
+  | 'source' | 'meta' | 'mode' | 'host';
 
 export type NoticeCode = 'not_allowed' | 'conflict' | 'rate_limited' | 'invalid';
 export type ErrorCode = 'bad_version' | 'room_not_found' | 'room_full' | 'bad_hello' | 'flood' | 'replaced';

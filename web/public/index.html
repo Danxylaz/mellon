@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mellon</title>
+  <meta name="description" content="Regardez des vidéos ensemble, au même instant, avec un chat.">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&display=swap">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/js/home.js"></script>
+</head>
+<body class="page-home">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Mellon, accueil">
+      <svg class="star" viewBox="0 0 32 32" aria-hidden="true"><use href="/star.svg#star"/></svg>
+      <span>Mellon</span>
+    </a>
+  </header>
+
+  <main class="home">
+    <section class="hero">
+      <svg class="hero-star" viewBox="0 0 32 32" aria-hidden="true"><use href="/star.svg#star"/></svg>
+      <h1>Parle, ami, et entre.</h1>
+      <p>Regardez des vidéos ensemble, au même instant, où que vous soyez&nbsp;: la lecture reste synchronisée et on discute à côté.</p>
+    </section>
+
+    <div class="cards">
+      <form id="create-form" class="card">
+        <h2>Ouvrir un salon</h2>
+        <fieldset class="choices">
+          <legend>Qui contrôle la lecture&nbsp;?</legend>
+          <label class="choice">
+            <input type="radio" name="mode" value="host" checked>
+            <span><strong>Moi seul</strong><small>Les autres suivent. Idéal pour un film.</small></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="mode" value="all">
+            <span><strong>Tout le monde</strong><small>Chacun peut mettre en pause ou avancer.</small></span>
+          </label>
+        </fieldset>
+        <button class="btn primary" type="submit">Ouvrir un salon</button>
+        <p class="form-error" id="create-error" role="alert" hidden></p>
+      </form>
+
+      <form id="join-form" class="card">
+        <h2>Rejoindre un salon</h2>
+        <label class="field">
+          <span>Code ou lien d'invitation</span>
+          <input id="join-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ex. K7M2QX" required>
+        </label>
+        <button class="btn" type="submit">Entrer</button>
+        <p class="form-error" id="join-error" role="alert" hidden></p>
+      </form>
+    </div>
+
+    <section class="how">
+      <h2>Ce qu'on peut regarder</h2>
+      <ul>
+        <li><strong>YouTube</strong> — collez un lien, c'est tout. Rien à installer.</li>
+        <li><strong>Vidéos du serveur</strong> — les fichiers déposés sur le serveur Mellon.</li>
+        <li><strong>Netflix, Prime Video, Crunchyroll, Disney+</strong> — chacun avec son propre compte, synchronisés par l'extension Mellon <em>(bientôt)</em>.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p><em>Mellon</em> : « ami », en sindarin.</p>
+  </footer>
+</body>
+</html>

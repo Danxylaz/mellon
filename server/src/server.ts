@@ -10,6 +10,7 @@ import { TokenBucket } from './limits.ts';
 import type { Room, Sink } from './room.ts';
 import { RoomManager } from './rooms.ts';
 import { parseClientMessage } from './validate.ts';
+import { resolveTitle } from './titles.ts';
 
 export interface ServerOptions {
   port: number;
@@ -22,6 +23,8 @@ export interface ServerOptions {
   graceMs: number;
   emptyTtlMs: number;
   maxRooms: number;
+  /** Recherche des titres YouTube (désactivée dans les tests). */
+  resolveTitles?: boolean;
 }
 
 export interface RunningServer {
@@ -35,6 +38,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const rooms = new RoomManager({
     waitTimeoutMs: opts.waitTimeoutMs, graceMs: opts.graceMs,
     emptyTtlMs: opts.emptyTtlMs, maxRooms: opts.maxRooms,
+    resolveTitle: opts.resolveTitles ? resolveTitle : undefined,
   });
   const http = createServer(createHttpHandler(rooms, {
     webDir: path.resolve(opts.webDir), mediaDir: path.resolve(opts.mediaDir), trustProxy: opts.trustProxy,

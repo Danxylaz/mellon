@@ -25,6 +25,8 @@ export interface RoomOptions {
   waitTimeoutMs: number;
   /** Délai de grâce après une déconnexion avant de retirer le membre (ms). */
   graceMs: number;
+  /** Trouve le titre d'une vidéo (ex. via oEmbed pour YouTube). Optionnel. */
+  resolveTitle?: (source: MediaSource) => Promise<string | undefined>;
 }
 
 interface Member {
@@ -238,8 +240,21 @@ export class Room {
       x.contentId = null;
       x.waitExempt = false;
     }
-    this.system(`${m.name} a choisi : ${source.title || source.id}`);
     this.broadcast('source', m.id);
+
+    // Titre manquant (lien YouTube) : on le cherche, puis on complète l'annonce.
+    if (source.title || !this.opts.resolveTitle) {
+      this.system(`${m.name} a choisi : ${source.title || source.id}`);
+      return;
+    }
+    void this.opts.resolveTitle(source).catch(() => undefined).then((title) => {
+      if (this.source !== source) return; // une autre vidéo a été choisie entre-temps
+      if (title) {
+        this.source = { ...source, title: title.slice(0, 200) };
+        this.broadcast('meta', null);
+      }
+      this.system(`${m.name} a choisi : ${title || source.id}`);
+    });
   }
 
   private onChat(m: Member, raw: string): void {

@@ -17,6 +17,7 @@ const server = await startServer({
   graceMs: num(env.GRACE_MS, 15_000),
   emptyTtlMs: num(env.EMPTY_TTL_MS, 10 * 60_000),
   maxRooms: num(env.MAX_ROOMS, 500),
+  resolveTitles: env.RESOLVE_TITLES !== '0',
 });
 
 console.log(`Mellon écoute sur http://${env.HOST ?? '127.0.0.1'}:${server.port}`);
