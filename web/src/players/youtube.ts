@@ -100,7 +100,9 @@ export class YouTubePlayer implements Player {
         height: '100%',
         playerVars: {
           playsinline: 1, rel: 0, origin: location.origin,
-          ...(controls ? {} : { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3 }),
+          // No `fs: 0`: the iframe keeps its fullscreen permission (allowfullscreen); with
+          // controls: 0, YouTube shows no fullscreen button anyway.
+          ...(controls ? {} : { controls: 0, disablekb: 1, iv_load_policy: 3 }),
         },
         events: {
           onReady: () => { ready = true; wrapper = new YouTubePlayer(yt); resolve(wrapper); },

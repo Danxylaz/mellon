@@ -17,6 +17,8 @@ const buttonVariants = cva(
         ghost: "text-foreground hover:bg-surface-raised",
         destructive: "bg-destructive/15 text-destructive hover:bg-destructive/25 focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
+        // The room code in the room header ("K7F-2QX"), which copies the invite link.
+        code: "rounded-sm bg-surface-raised text-code text-muted-foreground tabular-nums hover:bg-input hover:text-foreground",
       },
       size: {
         default: "h-12 gap-2 px-5",

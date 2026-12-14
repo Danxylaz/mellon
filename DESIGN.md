@@ -181,7 +181,7 @@ Mapping to shadcn/ui CSS variables (Tailwind v4, in `:root`, single dark theme):
 ## Layout
 
 - **Home:** header (logo on the left, "Installer l’extension" link on the right), then centered content, max width 1040px: heading, subheading, two side-by-side cards ("Créer un salon", "Rejoindre des amis") that stack on mobile, then the row of platform chips.
-- **Room:** header (logo, room code, control mode, "Inviter" button), then a row that wraps on mobile:
+- **Room:** header (logo, room code, control mode; tapping the room code copies the invite link, so there is no separate "Inviter" button), then a row that wraps on mobile:
   - on the left, the **player** in 16:9 with its control bar at the bottom, then the video title and the sync status pill;
   - on the right (about 320px), the **"Sur le canapé · N"** card (participant list with each person's state), then the **Chat** card, which fills the remaining height.
 - Spacing on a 4px grid. Horizontal page margins: `page-x`. Gap between columns and cards: 20px.

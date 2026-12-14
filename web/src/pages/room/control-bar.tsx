@@ -64,8 +64,7 @@ interface ControlBarProps {
   /** No pointer or key activity for 3 s: an overlay bar then fades out, during playback only. */
   idle: boolean;
   fullscreen: boolean;
-  /** null when fullscreen is not available (iPhone with YouTube, for instance). */
-  onToggleFullscreen: (() => void) | null;
+  onToggleFullscreen: () => void;
 }
 
 export function ControlBar({ player, overlay, idle, fullscreen, onToggleFullscreen }: ControlBarProps) {
@@ -132,21 +131,19 @@ export function ControlBar({ player, overlay, idle, fullscreen, onToggleFullscre
         <TooltipContent>{view.muted ? 'Activer le son' : 'Couper le son'} (M)</TooltipContent>
       </Tooltip>
 
-      {onToggleFullscreen && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onToggleFullscreen}
-              aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}
-            >
-              {fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{fullscreen ? 'Quitter le plein écran' : 'Plein écran'} (F)</TooltipContent>
-        </Tooltip>
-      )}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onToggleFullscreen}
+            aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+          >
+            {fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{fullscreen ? 'Quitter le plein écran' : 'Plein écran'} (F)</TooltipContent>
+      </Tooltip>
     </div>
   );
 }

@@ -1,11 +1,11 @@
 /**
- * Room header (DESIGN.md › Layout › Room): logo, room code, control mode, « Inviter ».
+ * Room header (DESIGN.md › Layout › Room): logo, room code (copies the invite link),
+ * control mode.
  */
-import { ChevronDown, Link2 } from 'lucide-react';
+import { ChevronDown, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ControlMode } from '../../../../shared/protocol.ts';
 import { SiteHeader } from '@/components/site-header.tsx';
-import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
   DropdownMenu,
@@ -15,6 +15,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.tsx';
 import { formatRoomCode } from '@/lib/room-code.ts';
 import { useRoom } from './room-context.tsx';
 
@@ -48,8 +49,13 @@ function ModeControl() {
   );
 }
 
-function InviteButton() {
+/**
+ * The room code, K7F-2QX. A tap copies the invite link: the code is what people share,
+ * so it is also the way to share it (no separate « Inviter » button).
+ */
+function RoomCodeButton() {
   const { code } = useRoom();
+  const shown = formatRoomCode(code);
   async function copyLink() {
     const url = `${location.origin}/r/${code}`;
     try {
@@ -61,28 +67,25 @@ function InviteButton() {
     }
   }
   return (
-    <Button onClick={copyLink} size="sm" aria-label="Inviter : copier le lien du salon" className="max-sm:w-11 max-sm:px-0">
-      <Link2 aria-hidden="true" />
-      <span className="max-sm:sr-only">Inviter</span>
-    </Button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="code" size="sm" onClick={copyLink} aria-label={`${shown} : copier le lien d’invitation du salon`}>
+          {shown}
+          <Copy aria-hidden="true" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Copier le lien d’invitation</TooltipContent>
+    </Tooltip>
   );
 }
 
 export function RoomHeader() {
-  const { code } = useRoom();
   return (
-    <SiteHeader
-      aside={
-        <Badge variant="code" aria-label={`Code du salon : ${formatRoomCode(code)}`}>
-          {formatRoomCode(code)}
-        </Badge>
-      }
-    >
+    <SiteHeader aside={<RoomCodeButton />}>
       {/* Below 640px the mode moves into the « Sur le canapé » card (see MembersCard). */}
       <div className="hidden sm:block">
         <ModeControl />
       </div>
-      <InviteButton />
     </SiteHeader>
   );
 }

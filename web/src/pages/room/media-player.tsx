@@ -34,7 +34,10 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [player, setPlayer] = useState<SitePlayer | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [fullscreen, setFullscreen] = useState(false);
+  // 'native': the Fullscreen API. 'window': our CSS fallback, the block covers the whole
+  // window (iPhone: Safari only allows fullscreen on a <video>, not on a page element).
+  const [fullscreenMode, setFullscreenMode] = useState<'off' | 'native' | 'window'>('off');
+  const fullscreen = fullscreenMode !== 'off';
   const [idle, setIdle] = useState(false);
   // `source` is a new object with every room update: depend on its fields, not on it.
   const { kind, id } = source;
@@ -91,24 +94,43 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
   }, [session, kind, id, code]);
 
   // ---------------------------------------------------------------- fullscreen
-  const canFullscreen = document.fullscreenEnabled || (!youtube && player instanceof Html5Player);
   const toggleFullscreen = useCallback(() => {
     const frame = frameRef.current;
     if (!frame) return;
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else if (document.fullscreenEnabled) void frame.requestFullscreen();
-    else if (player instanceof Html5Player) {
-      // iPhone: no fullscreen for page elements, only for the <video> itself (with the
-      // system's own controls; the sync engine keeps working through its events).
-      (player.video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
+    if (fullscreenMode === 'window') return setFullscreenMode('off');
+    if (document.fullscreenElement) return void document.exitFullscreen();
+    if (document.fullscreenEnabled) {
+      return void frame.requestFullscreen().catch(() => setFullscreenMode('window'));
     }
-  }, [player]);
+    const video = player instanceof Html5Player ? (player.video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }) : null;
+    if (video?.webkitEnterFullscreen) {
+      // iPhone, hosted file: the system's own fullscreen for the <video> (rotation, native
+      // controls); the sync engine keeps working through the video's events.
+      return video.webkitEnterFullscreen();
+    }
+    // iPhone, YouTube: the iframe cannot go fullscreen without YouTube's own controls.
+    setFullscreenMode('window');
+  }, [player, fullscreenMode]);
 
   useEffect(() => {
-    const onChange = () => setFullscreen(document.fullscreenElement === frameRef.current);
+    const onChange = () => setFullscreenMode(document.fullscreenElement === frameRef.current ? 'native' : 'off');
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
+
+  // Window mode: the page under the block must not scroll, and Escape leaves the mode.
+  useEffect(() => {
+    if (fullscreenMode !== 'window') return;
+    const root = document.documentElement;
+    const previous = root.style.overflow;
+    root.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setFullscreenMode('off');
+    window.addEventListener('keydown', onKey);
+    return () => {
+      root.style.overflow = previous;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [fullscreenMode]);
 
   // ---------------------------------------------------------------- activity (bar fade)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -141,7 +163,6 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
           break;
         case 'f':
         case 'F':
-          if (!canFullscreen) return;
           toggleFullscreen();
           break;
         case 'm':
@@ -156,16 +177,16 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [player, canFullscreen, toggleFullscreen, wake]);
+  }, [player, toggleFullscreen, wake]);
 
   return (
     <div
       ref={frameRef}
-      data-fullscreen={fullscreen || undefined}
+      data-fullscreen={fullscreen ? fullscreenMode : undefined}
       onPointerMove={wake}
       onPointerDown={wake}
       onFocus={wake}
-      className="relative flex flex-col overflow-hidden rounded-lg border border-border bg-player data-fullscreen:rounded-none data-fullscreen:border-0"
+      className="relative flex flex-col overflow-hidden rounded-lg border border-border bg-player data-fullscreen:rounded-none data-fullscreen:border-0 data-[fullscreen=window]:fixed data-[fullscreen=window]:inset-0 data-[fullscreen=window]:z-50"
     >
       <div className="relative aspect-video w-full in-data-fullscreen:aspect-auto in-data-fullscreen:flex-1">
         {/* Filled by the player, never by React. */}
@@ -199,7 +220,7 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
             overlay
             idle={idle}
             fullscreen={fullscreen}
-            onToggleFullscreen={canFullscreen ? toggleFullscreen : null}
+            onToggleFullscreen={toggleFullscreen}
           />
         )}
       </div>
@@ -209,7 +230,7 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
           overlay={false}
           idle={idle}
           fullscreen={fullscreen}
-          onToggleFullscreen={canFullscreen ? toggleFullscreen : null}
+          onToggleFullscreen={toggleFullscreen}
         />
       )}
     </div>
