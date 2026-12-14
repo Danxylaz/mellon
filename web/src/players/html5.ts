@@ -46,6 +46,14 @@ export class Html5Player implements Player {
   play(): Promise<void> { return this.video.play(); }
   pause(): void { this.video.pause(); }
   seek(seconds: number): void { this.video.currentTime = seconds; }
+  /**
+   * A seek asked by the person: the <video> emits 'seeked' by itself, which the engine
+   * sends. Only the site's control bar calls userSeek/isMuted/setMuted; the extension's
+   * adapters must not (they inherit them, and Netflix crashes if currentTime is written).
+   */
+  userSeek(seconds: number): void { this.video.currentTime = seconds; }
+  isMuted(): boolean { return this.video.muted; }
+  setMuted(muted: boolean): void { this.video.muted = muted; }
   getTime(): number { return this.video.currentTime; }
   getRate(): number { return this.video.playbackRate; }
   setRate(rate: number): void { this.video.playbackRate = rate; }

@@ -140,7 +140,7 @@ export function DesignPage() {
                 <Input id="design-nick" placeholder="Léa" />
               </div>
               <div className="flex flex-col gap-2">
-                <Label id="design-mode">Qui contrôle la lecture ?</Label>
+                <Label id="design-mode">Qui contrôle la lecture ?</Label>
                 <ToggleGroup type="single" variant="segmented" defaultValue="host" aria-labelledby="design-mode">
                   <ToggleGroupItem value="host">Moi seul</ToggleGroupItem>
                   <ToggleGroupItem value="all">Tout le monde</ToggleGroupItem>

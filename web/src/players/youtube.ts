@@ -20,6 +20,9 @@ interface YTPlayer {
   setPlaybackRate(rate: number): void;
   getVideoLoadedFraction(): number;
   getVideoData?(): { title?: string };
+  isMuted(): boolean;
+  mute(): void;
+  unMute(): void;
   destroy(): void;
 }
 interface YTNamespace {
@@ -70,8 +73,21 @@ export class YouTubePlayer implements Player {
     this.poll = setInterval(() => this.detectSeek(), 250);
   }
 
-  /** Crée le lecteur dans `container` et attend qu'il soit prêt. */
-  static async create(container: HTMLElement, videoId: string, onError: (msg: string) => void): Promise<YouTubePlayer> {
+  /**
+   * Crée le lecteur dans `container` et attend qu'il soit prêt.
+   *
+   * `controls: false`: the site draws its own control bar, outside the iframe. YouTube's
+   * keyboard shortcuts and fullscreen button go with it (the site provides both). The
+   * YouTube logo and ads stay, drawn by YouTube inside the iframe: the site must never
+   * cover them (YouTube API terms).
+   */
+  static async create(
+    container: HTMLElement,
+    videoId: string,
+    onError: (msg: string) => void,
+    options: { controls?: boolean } = {},
+  ): Promise<YouTubePlayer> {
+    const controls = options.controls ?? true;
     const YT = await loadApi();
     const el = document.createElement('div');
     container.replaceChildren(el);
@@ -82,7 +98,10 @@ export class YouTubePlayer implements Player {
         videoId,
         width: '100%',
         height: '100%',
-        playerVars: { playsinline: 1, rel: 0, origin: location.origin },
+        playerVars: {
+          playsinline: 1, rel: 0, origin: location.origin,
+          ...(controls ? {} : { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3 }),
+        },
         events: {
           onReady: () => { ready = true; wrapper = new YouTubePlayer(yt); resolve(wrapper); },
           onStateChange: (e: { data: number }) => wrapper?.onState(e.data),
@@ -124,6 +143,14 @@ export class YouTubePlayer implements Player {
     this.lastTime = seconds; // ce saut-là vient de nous : pas besoin de le « détecter »
     this.lastCheck = performance.now();
   }
+  /**
+   * A seek asked by the person (the site's control bar), unlike seek() which applies the
+   * room's position. It is not marked as ours, so the 250 ms poll reports it as 'seeked',
+   * exactly like a seek made with YouTube's own controls, and the sync engine sends it.
+   */
+  userSeek(seconds: number): void { this.yt.seekTo(seconds, true); }
+  isMuted(): boolean { return this.yt.isMuted(); }
+  setMuted(muted: boolean): void { if (muted) this.yt.mute(); else this.yt.unMute(); }
   getTime(): number { return this.yt.getCurrentTime() ?? 0; }
   getRate(): number { return this.yt.getPlaybackRate?.() ?? 1; }
   setRate(rate: number): void { this.yt.setPlaybackRate(rate); }

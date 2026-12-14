@@ -6,6 +6,7 @@
 const APP_ROUTES: RegExp[] = [
   /^\/$/, // home
   /^\/design\/?$/, // theme preview, migration step 1
+  /^\/r\/[A-Za-z0-9]{6}\/?$/, // a room
 ];
 
 export function isAppRoute(pathname: string): boolean {

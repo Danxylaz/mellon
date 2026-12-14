@@ -63,7 +63,7 @@ export function CreateRoomCard({ nickname, saveNickname }: Props) {
             error={nameError}
           />
           <Field>
-            <FieldLabel id="create-mode">Qui contrôle la lecture ?</FieldLabel>
+            <FieldLabel id="create-mode">Qui contrôle la lecture ?</FieldLabel>
             {/* Radix lets the active segment be deselected (value ""): ignore that. */}
             <ToggleGroup
               type="single"

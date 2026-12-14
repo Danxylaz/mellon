@@ -23,6 +23,8 @@ const buttonVariants = cva(
         sm: "h-11 gap-1.5 px-4",
         icon: "size-11",
         "icon-lg": "size-12",
+        // The player's round play/pause button (DESIGN.md › Player control bar).
+        "icon-round": "size-11 rounded-full",
       },
     },
     // A link keeps the 44px touch target but no side padding, so its text lines up with

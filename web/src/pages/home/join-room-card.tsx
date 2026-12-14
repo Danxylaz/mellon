@@ -41,7 +41,7 @@ export function JoinRoomCard({ nickname, saveNickname }: Props) {
     setPending(true);
     try {
       if (!(await getRoom(parsed!))) {
-        setErrors({ code: 'Ce salon n’existe pas (ou plus). Vérifie le code ?' });
+        setErrors({ code: 'Ce salon n’existe pas (ou plus). Vérifie le code ?' });
         setPending(false);
         codeInput.current?.focus();
         return;
@@ -80,7 +80,7 @@ export function JoinRoomCard({ nickname, saveNickname }: Props) {
               spellCheck={false}
               enterKeyHint="next"
               aria-invalid={!!errors.code || undefined}
-              aria-describedby={errors.code ? 'join-code-error' : undefined}
+              aria-describedby={errors.code ? 'join-code-error' : undefined}
             />
             {errors.code && <FieldError id="join-code-error">{errors.code}</FieldError>}
           </Field>

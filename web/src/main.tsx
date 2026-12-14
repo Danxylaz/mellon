@@ -8,16 +8,15 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app.tsx';
+import { cspNonce } from './lib/csp-nonce.ts';
 import './styles/globals.css';
 
 /**
- * Radix (dialogs) adds a <style> tag to lock page scrolling. Our Content-Security-Policy
- * only accepts <style> tags carrying this page's nonce: the server writes it in
- * <meta property="csp-nonce">, and Radix reads it from this global (a webpack convention
- * that its get-nonce helper follows).
+ * Radix (dialogs) adds a <style> tag to lock page scrolling, which our CSP only accepts
+ * with this page's nonce (see lib/csp-nonce.ts). Radix reads it from this global (a
+ * webpack convention that its get-nonce helper follows).
  */
-const nonce = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')?.nonce;
-if (nonce) (globalThis as { __webpack_nonce__?: string }).__webpack_nonce__ = nonce;
+if (cspNonce) (globalThis as { __webpack_nonce__?: string }).__webpack_nonce__ = cspNonce;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
