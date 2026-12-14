@@ -124,12 +124,6 @@
   --avatar-2: #6b8fd6;
   --avatar-3: #d98a9e;
   --avatar-4: #9ac7b5;
-
-  /* Room player (DESIGN.md › Layout › Room): the video + its control bar always fit in the
-     window. Height left for the video = 100dvh − header 72px − main padding 2 × 24px −
-     YouTube control bar 69px (12 + 44 + 12 + 1px border) − frame borders 2px, rounded up
-     to 192px; the width follows in 16:9. */
-  --player-max-w: calc((100dvh - 192px) * 16 / 9);
 }
 
 @theme inline {

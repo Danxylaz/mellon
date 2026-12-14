@@ -8,10 +8,11 @@
  *  3. useRoomSession: the live connection and the sync engine. Everything below reads the
  *     session through RoomContext (see room/room-context.tsx).
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { SiteHeader } from '@/components/site-header.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import { useElementHeight } from '@/hooks/use-element-height.ts';
 import { useRoomEntry } from '@/hooks/use-room-entry.ts';
 import { useRoomSession } from '@/hooks/use-room-session.ts';
 import { SiteLink } from '@/lib/navigation.tsx';
@@ -46,6 +47,31 @@ function BackHome() {
     <Button asChild>
       <SiteLink to="/">Retour à l’accueil</SiteLink>
     </Button>
+  );
+}
+
+/**
+ * Player, then the title row (DESIGN.md › Layout › Room): video + control bar + title row
+ * always fit in the window. The column is centered and never wider than
+ *   (100dvh − 199px − title row height) × 16/9
+ * so the video's height is capped and its width follows in 16:9. The 199px: header 72 + top
+ * padding 24 + YouTube control bar 69 (12 + 44 + 12 + 1px border) + frame borders 2 + gap 16
+ * + bottom margin 16. The title row's real height is measured (it may wrap on two lines);
+ * until then, 44px (one row of buttons). Fullscreen ignores the cap (the player is then
+ * fixed or the fullscreen element, not sized by this column).
+ */
+function PlayerColumn() {
+  const [titleRow, titleHeight] = useElementHeight<HTMLDivElement>();
+  const style = titleHeight === null ? undefined : ({ '--title-row-h': `${Math.ceil(titleHeight)}px` } as CSSProperties);
+  return (
+    <section aria-label="Lecture" style={style} className="mx-auto flex w-full max-w-[calc((100dvh-199px-var(--title-row-h,44px))*16/9)] min-w-0 flex-col gap-4">
+      <RoomBanner />
+      <PlayerStage />
+      {/* empty:hidden: no title row (no video yet), no gap for it either. */}
+      <div ref={titleRow} className="empty:hidden">
+        <NowPlaying />
+      </div>
+    </section>
   );
 }
 
@@ -139,12 +165,7 @@ export function RoomPage() {
         <RoomHeader />
         {/* At most 1440px wide, centered: past that the player would only grow taller than the window. */}
         <main className="mx-auto grid w-full max-w-360 flex-1 gap-5 px-page-x py-6 md:grid-cols-[minmax(0,1fr)_320px] md:items-start">
-          {/* The column follows the player: never wider than its height cap allows, centered. */}
-          <section aria-label="Lecture" className="mx-auto flex w-full max-w-(--player-max-w) min-w-0 flex-col gap-4">
-            <RoomBanner />
-            <PlayerStage />
-            <NowPlaying />
-          </section>
+          <PlayerColumn />
           {/* Desktop: the column stays in view and the chat takes the height left
               (viewport minus the 72px header and the 24px margins). */}
           <aside className="flex flex-col gap-5 md:sticky md:top-6 md:h-[calc(100dvh-7.5rem)]">
