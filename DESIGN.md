@@ -174,7 +174,7 @@ Mapping to shadcn/ui CSS variables (Tailwind v4, in `:root`, single dark theme):
 
 ## Layout
 
-- **Home:** header (logo on the left, "Installer l'extension" link on the right), then centered content, max width 1040px: heading, subheading, two side-by-side cards ("Créer un salon", "Rejoindre des amis") that stack on mobile, then the row of platform chips.
+- **Home:** header (logo on the left, "Installer l’extension" link on the right), then centered content, max width 1040px: heading, subheading, two side-by-side cards ("Créer un salon", "Rejoindre des amis") that stack on mobile, then the row of platform chips.
 - **Room:** header (logo, room code, control mode, "Inviter" button), then a row that wraps on mobile:
   - on the left, the **player** in 16:9 with its control bar at the bottom, then the video title and the sync status pill;
   - on the right (about 320px), the **"Sur le canapé · N"** card (participant list with each person's state), then the **Chat** card, which fills the remaining height.
@@ -206,7 +206,8 @@ Subtle, short animations (`motion.fast` for hovers, `motion.base` for panels and
 ## Voice & Content Strategy
 
 - French, informal "tu", relaxed and short ("Écris un message…", "Entrer", "Inviter").
-- States are plain facts: "prêt", "chargement…", "hôte", "Synchronisé · écart 12 ms", "En attente d'Inès…".
+- States are plain facts: "prêt", "chargement…", "hôte", "Synchronisé · écart 12 ms", "En attente d’Inès…".
+- User-facing French text uses typographic punctuation: ’ for apostrophes, … for ellipses, and a non-breaking space before : ; ! ?
 - System messages in the chat (seek, pause, someone joining) are centered, in `caption` and `muted-foreground`: "Léa a reculé à 23:58".
 - No written reference to the origin of the name (no "Parle, ami, et entre", no Elvish vocabulary, no character names).
 
