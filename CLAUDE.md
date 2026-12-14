@@ -30,7 +30,7 @@ The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the 
 - Anti-flood notice: « Doucement : trop de messages d’un coup. » (no « ami »).
 - The room code in the header is the invite button: a tap copies the link (« Lien copié » toast). No separate « Inviter » button.
 - Room code shown as K7F-2QX; typed with or without the dash, or as a full link; URLs unchanged (`/r/K7F2QX`).
-- Lint runs on **Oxlint**, not ESLint: `@typescript-eslint/parser` needs the TypeScript JS API, which TypeScript 7 (native) no longer has. Oxlint's default `correctness` rules are off; only the design-system rules run.
+- Lint runs on **Oxlint**, not ESLint: `@typescript-eslint/parser` needs the TypeScript JS API, which TypeScript 7 (native) no longer has. Oxlint's `correctness` category runs too, as errors. A false positive gets a targeted `oxlint-disable-next-line` with the reason, never a rule turned off without asking the user.
 - `no-raw-colors` uses `allow: []` with its `deny`: a `deny` alone exempts every other raw color.
 - `CardContent` and `AlertDescription` may take `gap-*` (contract in `web/.oxlintrc.json`): they are content slots, and the gap arranges the page's own children.
 - Dialog backdrop: `bg-background/80` instead of shadcn's `bg-black/10`, too faint on the dark theme (DESIGN.md › Elevation & Depth).

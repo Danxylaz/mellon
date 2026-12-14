@@ -117,6 +117,9 @@ export class YouTubePlayer implements Player {
     });
   }
 
+  // Called from the static `create` (`wrapper?.onState`): Oxlint does not follow the
+  // variable's type and reports it as unused.
+  // oxlint-disable-next-line no-unused-private-class-members
   private onState(s: number): void {
     this.state = s;
     switch (s) {
