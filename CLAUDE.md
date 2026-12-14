@@ -12,9 +12,9 @@ The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the 
 1. Setup: npm workspace `web/`, Vite, Tailwind theme from DESIGN.md, shadcn components adapted to the tokens, CSP nonce, `shared/app-routes.ts`.
 2. Home page (`/`).
 3. Room page (`/r/:code`): `web/src/room/session.ts` wraps the unchanged client + sync engine for `useSyncExternalStore`; components in `web/src/pages/room/`.
+4. `@shadcn/lint` with Oxlint (`web/.oxlintrc.json`, `npm run lint`): no raw Tailwind colors (white and black included), no restyling of components outside layout classes. Zero errors.
 
 **Remaining**
-4. `@shadcn/lint`: rules against raw Tailwind colors and restyling outside the tokens (layout classes allowed), `npm run lint`, fix every error.
 5. Playwright: PC Chromium, Firefox, WebKit if available on this ARM VM, iPhone, Android; `toHaveScreenshot` of home and room in every format; no horizontal scroll on mobile. YouTube refuses automated browsers on datacenter IPs (error 150): replace `https://www.youtube.com/iframe_api` with a fake player through `page.route` (a working one was written during step 3; recreate it under `test/e2e/`).
    Also before step 6: migrate `/extension` to React, then delete `web/public/style.css`, the legacy `.html` pages, `web/src/home.ts`, `room.ts`, `extension-page.ts`, the `/design` preview page, and the legacy routes in `server/src/http.ts`.
 6. Extension overlay: Shadow DOM CSS variables from DESIGN.md (no React). Bump the version in `extension/manifest.json` and `package.json`.
@@ -30,6 +30,10 @@ The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the 
 - Anti-flood notice: « Doucement : trop de messages d’un coup. » (no « ami »).
 - The room code in the header is the invite button: a tap copies the link (« Lien copié » toast). No separate « Inviter » button.
 - Room code shown as K7F-2QX; typed with or without the dash, or as a full link; URLs unchanged (`/r/K7F2QX`).
+- Lint runs on **Oxlint**, not ESLint: `@typescript-eslint/parser` needs the TypeScript JS API, which TypeScript 7 (native) no longer has. Oxlint's default `correctness` rules are off; only the design-system rules run.
+- `no-raw-colors` uses `allow: []` with its `deny`: a `deny` alone exempts every other raw color.
+- `CardContent` and `AlertDescription` may take `gap-*` (contract in `web/.oxlintrc.json`): they are content slots, and the gap arranges the page's own children.
+- Dialog backdrop: `bg-background/80` instead of shadcn's `bg-black/10`, too faint on the dark theme (DESIGN.md › Elevation & Depth).
 
 **Waiting on the user**
 - Extension test from their PC (procedure below).
@@ -46,6 +50,10 @@ The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the 
 7. Two room tabs in A: still one person; a tab whose seat is taken shows « Tu es dans un autre onglet » with « Reprendre ici ».
 8. Disable the extension and reload the room tab: the site reconnects on its own WebSocket, no error.
 9. B opens another episode: the « … ne regarde pas la même vidéo que le salon » banner shows.
+
+## Ideas for later
+
+- Make Mellon installable on the home screen (PWA: web app manifest, icons, `display: standalone`), for a real fullscreen on iPhone, where Safari has no Fullscreen API for anything but `<video>`.
 
 ## Architecture
 
@@ -95,6 +103,7 @@ In the extension, the service worker keeps **one** connection per seat (server +
 | `npm run dev` | Vite dev server with hot reload on http://localhost:5173 (React pages; the rest is proxied to Node on :3000, rebuilt and restarted on change). Next to production, use other ports: `PORT=3101 VITE_PORT=5174 npm run dev` |
 | `npm run build` | `dist/server`, `dist/web`, `dist/extension/{chrome,firefox}`, zips and `version.json` |
 | `npm test` | `--test` build, then `node --test dist/test/*.test.js` |
+| `npm run lint` | design-system lint of `web/src` (Oxlint + `@shadcn/lint`, config in `web/.oxlintrc.json`) |
 | `npm run typecheck` | `tsc` with no emit, root project then `web/` (esbuild and Vite compile, tsc only checks) |
 | `npm start` | runs `dist/server/main.js` |
 | `./scripts/deploy.sh` | `npm ci`, build, install into `/opt/mellon`, restart `mellon.service`, check `/healthz` |
@@ -104,7 +113,7 @@ In the extension, the service worker keeps **one** connection per seat (server +
 - **Site dependencies:** `npm install <pkg> -w web` (goes into `web/package.json`). Server dependencies stay in the root `package.json`.
 - **shadcn/ui components:** `cd web && npx shadcn@latest add <component>`, then adapt the new file to DESIGN.md (variants inside the component, no shadows, French accessible labels). The components import `cn` from the "cn" package; `vite.config.ts` and `web/tsconfig.json` alias that exact import to `web/src/lib/utils.ts`, our instance configured with the DESIGN.md font sizes (`test/cn.test.ts`). Keep the alias, or `text-title` and friends get dropped.
 - **Migrating a page to React:** add its path to `shared/app-routes.ts` **and** a route in `web/src/app.tsx`. Link and navigate between pages with `SiteLink` / `useOpenPage` (`web/src/lib/navigation.tsx`): they use React Router for React pages and a full page load for legacy ones.
-- **Before every commit:** `npm run typecheck && npm test`.
+- **Before every commit:** `npm run typecheck && npm run lint && npm test`. Fix lint errors with tokens and component variants, not by loosening `web/.oxlintrc.json`.
 - **End-to-end tests:** not versioned. They are Playwright scripts that load the real extension in Chromium and serve fake pages under the real domains. For any extension change, check at least Netflix, Prime (with and without interception), Crunchyroll (iframe) and the generic adapter.
 
 ## Deployment (this VM)

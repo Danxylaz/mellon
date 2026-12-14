@@ -189,7 +189,7 @@ Mapping to shadcn/ui CSS variables (Tailwind v4, in `:root`, single dark theme):
 
 ## Elevation & Depth
 
-No drop shadows. Depth comes from background steps (`background` < `surface` < `surface-raised`) and 1px `border` outlines. Only the player's control bar is semi-transparent (`player` at 85% opacity).
+No drop shadows. Depth comes from background steps (`background` < `surface` < `surface-raised`) and 1px `border` outlines. Two layers are semi-transparent: the player's control bar (`player` at 85% opacity) and the dialog backdrop (`background` at 80% opacity, with a light blur), which keeps the page readable behind a dialog without competing with it, even over a bright video.
 
 ## Shapes
 
