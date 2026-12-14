@@ -1,19 +1,24 @@
 /**
  * The site's control bar (DESIGN.md › Player control bar): round gold play/pause button,
- * elapsed time, progress bar, total duration, plus sound and fullscreen.
+ * elapsed time, progress bar, total duration, plus sound (with a volume slider on
+ * computers) and fullscreen.
  *
  * The bar never talks to the server. It acts on the player like a person would, and the
  * sync engine sees the result as a local action: it sends it if it contradicts the room
  * (or refuses and undoes it when only the host controls playback). That keeps one single
  * path for every action, whatever the control used.
+ *
+ * Sound is the exception: muting and the volume are personal. They are NEVER sent to the
+ * room or the server; the chosen volume is only kept in this browser (localStorage).
  */
-import { Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Maximize, Minimize, Pause, Play, Volume1, Volume2, VolumeX } from 'lucide-react';
+import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { Slider } from '@/components/ui/slider.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.tsx';
 import { formatClock, spokenProgress } from '@/lib/format.ts';
 import { cn } from '@/lib/utils.ts';
+import { store } from '../../ui.ts';
 import type { SitePlayer } from './media-player.tsx';
 
 interface PlayerView {
@@ -21,27 +26,145 @@ interface PlayerView {
   duration: number;
   paused: boolean;
   muted: boolean;
+  /** 0–1, the level the sound comes back to when unmuted. */
+  volume: number;
 }
 
 /**
  * Reads the player four times a second. Player.onEvent accepts a single listener, and it
- * belongs to the sync engine: the bar must not take it, so it polls instead.
+ * belongs to the sync engine: the bar must not take it, so it polls instead. `refresh`
+ * reads it right away, after an action of the bar (no 250 ms lag under the finger).
  */
-function usePlayerView(player: SitePlayer): PlayerView {
-  const read = (): PlayerView => ({
-    time: player.getTime(),
-    duration: player.getDuration(),
-    paused: player.isPaused(),
-    muted: player.isMuted(),
-  });
+function usePlayerView(player: SitePlayer): [PlayerView, () => void] {
+  const read = useCallback(
+    (): PlayerView => ({
+      time: player.getTime(),
+      duration: player.getDuration(),
+      paused: player.isPaused(),
+      muted: player.isMuted(),
+      volume: player.getVolume(),
+    }),
+    [player],
+  );
   const [view, setView] = useState(read);
   useEffect(() => {
     const timer = setInterval(() => setView(read), 250);
     return () => clearInterval(timer);
-    // `read` only depends on `player`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [player]);
-  return view;
+  }, [read]);
+  return [view, useCallback(() => setView(read), [read])];
+}
+
+// ------------------------------------------------------------------ personal volume
+
+const VOLUME_KEY = 'mellon.volume';
+
+/** The volume chosen on a previous visit (0–1), full volume the first time. */
+export function savedVolume(): number {
+  const v = Number(store.get(VOLUME_KEY));
+  return v > 0 && v <= 1 ? v : 1;
+}
+
+/**
+ * Sets the personal volume. 0 means muted: the player keeps its last level, so unmuting
+ * brings back the last volume chosen. Never goes through the room.
+ */
+export function setVolumeLevel(player: SitePlayer, level: number): void {
+  if (level <= 0) return player.setMuted(true);
+  const v = Math.min(1, level);
+  player.setVolume(v);
+  player.setMuted(false);
+  store.set(VOLUME_KEY, String(v));
+}
+
+/** Arrow keys: ±10 %, from what is heard (0 when muted). */
+export function stepVolume(player: SitePlayer, delta: number): void {
+  const heard = player.isMuted() ? 0 : player.getVolume();
+  setVolumeLevel(player, Math.max(0, Math.round((heard + delta) * 10) / 10));
+}
+
+export function toggleMute(player: SitePlayer): void {
+  if (!player.isMuted()) return player.setMuted(true);
+  // The sound comes back at the last volume chosen (never at 0).
+  if (player.getVolume() === 0) player.setVolume(savedVolume());
+  player.setMuted(false);
+}
+
+/**
+ * Can the site set the volume? Not on iPhone and iPad: Safari ignores it there (only the
+ * device's buttons count), the <video> keeps reading 1. Tested once.
+ */
+let volumeSettable: boolean | undefined;
+function canSetVolume(): boolean {
+  if (volumeSettable === undefined) {
+    const probe = document.createElement('video');
+    probe.volume = 0.5;
+    volumeSettable = probe.volume === 0.5;
+  }
+  return volumeSettable;
+}
+
+const VOLUME_KEYS: Record<string, number> = { ArrowUp: 0.1, ArrowRight: 0.1, ArrowDown: -0.1, ArrowLeft: -0.1 };
+
+/**
+ * Sound button + volume slider. On a computer the slider slides out next to the button on
+ * hover or keyboard focus, like on YouTube. Not on touch screens (no hover; the phone's
+ * buttons set the volume) nor where the volume cannot be set (iPhone): the button alone.
+ */
+function VolumeControl({ player, view, refresh }: { player: SitePlayer; view: PlayerView; refresh: () => void }) {
+  const heard = view.muted ? 0 : view.volume;
+  const percent = Math.round(heard * 100);
+  const Icon = heard === 0 ? VolumeX : heard < 0.5 ? Volume1 : Volume2;
+  const label = view.muted ? 'Activer le son' : 'Couper le son';
+
+  function onSliderKey(e: KeyboardEvent) {
+    const delta = VOLUME_KEYS[e.key];
+    if (delta === undefined) return;
+    // Steps of 10 %, like the shortcuts (the slider alone would move by 1 %).
+    e.preventDefault();
+    stepVolume(player, delta);
+    refresh();
+  }
+
+  return (
+    <div className="group/volume flex items-center">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => {
+              toggleMute(player);
+              refresh();
+            }}
+            aria-label={label}
+          >
+            <Icon aria-hidden="true" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{label} (M)</TooltipContent>
+      </Tooltip>
+      {canSetVolume() && (
+        <div className="w-0 overflow-hidden opacity-0 transition-[width,opacity] duration-base group-focus-within/volume:w-24 group-focus-within/volume:opacity-100 group-hover/volume:w-24 group-hover/volume:opacity-100 [@media(hover:none)]:hidden">
+          <div className="w-24 px-2">
+            <Slider
+              aria-label="Volume"
+              aria-valuetext={view.muted ? 'Son coupé' : `${percent}\u00a0%`}
+              min={0}
+              max={100}
+              step={1}
+              value={[percent]}
+              onValueChange={([v]) => {
+                if (v === undefined) return;
+                setVolumeLevel(player, v / 100);
+                refresh();
+              }}
+              onKeyDown={onSliderKey}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function togglePlay(player: SitePlayer): void {
@@ -68,7 +191,7 @@ interface ControlBarProps {
 }
 
 export function ControlBar({ player, overlay, idle, fullscreen, onToggleFullscreen }: ControlBarProps) {
-  const view = usePlayerView(player);
+  const [view, refresh] = usePlayerView(player);
   // While the thumb is dragged, show where it is, not where the video is.
   const [dragging, setDragging] = useState<number | null>(null);
   const time = dragging ?? view.time;
@@ -117,19 +240,7 @@ export function ControlBar({ player, overlay, idle, fullscreen, onToggleFullscre
         {formatClock(view.duration)}
       </span>
 
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => player.setMuted(!view.muted)}
-            aria-label={view.muted ? 'Activer le son' : 'Couper le son'}
-          >
-            {view.muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>{view.muted ? 'Activer le son' : 'Couper le son'} (M)</TooltipContent>
-      </Tooltip>
+      <VolumeControl player={player} view={view} refresh={refresh} />
 
       <Tooltip>
         <TooltipTrigger asChild>

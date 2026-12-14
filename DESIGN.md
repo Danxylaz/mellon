@@ -233,7 +233,11 @@ Use **shadcn/ui** components and adapt them with the tokens above instead of bui
 - **Avatar:** `avatar`, initial of the nickname, `avatar-*` color.
 - **Participant row:** avatar, nickname ("(toi)" for yourself), state on the right in `caption`: "hôte" in gold, "prêt" in silver, "chargement…" in `muted-foreground`.
 - **Chat message:** nickname in bold in its avatar color, followed by the text. Messages are always rendered as text, never as HTML.
-- **Player control bar:** round 44px gold play/pause button, elapsed time, progress bar (`input-border` track, `primary` fill), total duration.
+- **Player control bar:** round 44px gold play/pause button, elapsed time, progress bar (`input-border` track, `primary` fill), total duration, then sound and fullscreen (44px ghost icon buttons).
+  - **Sound and volume:** the icon follows the level: muted (`VolumeX`), low below 50 % (`Volume1`), high (`Volume2`). Tapping it mutes; unmuting brings back the last volume chosen. On a computer, hovering or focusing the sound control slides out a 96px horizontal volume slider next to it (same Slider: `input-border` track, `primary` fill), like on YouTube. Not shown on touch screens without hover nor where the site cannot set the volume (iPhone and iPad: Safari ignores it, only the device's buttons count): the button alone.
+  - **Keyboard:** Space play/pause, ← → ±5 s, ↑ ↓ volume ±10 %, M mute, F fullscreen. On the volume slider itself, the arrows also move by 10 %.
+  - **Accessibility:** the slider is labeled "Volume" and announces a percentage ("40 %"), or "Son coupé" when muted.
+  - **The volume is personal:** never synchronized with the room nor sent to the server. It is kept only in this browser (`localStorage`, `mellon.volume`) for the next visit.
 - **ScrollArea** for the message list, **Sonner** (toasts) for notifications ("Lien copié", errors).
 - **Extension overlay:** same tokens, declared as CSS variables inside its Shadow DOM. A 340px `sidebar-card` panel on the right of the video (header with logo, room code and connection dot; « Sur le canapé · N »; chat; message field), or a round 44px button with the logo when collapsed (gold unread badge). The popup uses the same tokens. Inter and Outfit when installed, otherwise the system font.
 

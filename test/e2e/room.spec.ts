@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createRoom, expectNoHorizontalScroll, open } from './helpers.ts';
+import { chooseYouTube, createRoom, expectNoHorizontalScroll, open } from './helpers.ts';
 
 /** The measured sync gap changes on every run: masked in screenshots. */
 const changing = (page: Page) => [page.getByRole('status').filter({ hasText: /Synchronisé|Resynchronisation|Chargement/ })];
@@ -14,13 +14,6 @@ async function showExampleCode(page: Page): Promise<void> {
     if (!text) throw new Error('room code text not found');
     text.textContent = 'K7F-2QX';
   });
-}
-
-async function chooseYouTube(page: Page): Promise<void> {
-  await page.getByLabel('Lien de la vidéo').fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  await page.getByRole('button', { name: 'Regarder' }).click();
-  await expect(page.getByTestId('fake-youtube')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Vidéo de test' })).toBeVisible();
 }
 
 /** Position of the control bar's progress thumb, in seconds. */

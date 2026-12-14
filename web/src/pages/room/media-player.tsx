@@ -17,7 +17,7 @@ import type { MediaSource } from '../../../../shared/protocol.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { Html5Player } from '../../players/html5.ts';
 import { YouTubePlayer } from '../../players/youtube.ts';
-import { ControlBar, seekBy, togglePlay } from './control-bar.tsx';
+import { ControlBar, savedVolume, seekBy, stepVolume, toggleMute, togglePlay } from './control-bar.tsx';
 import { useRoom } from './room-context.tsx';
 
 /** The two players the site draws itself, with the extras its control bar needs. */
@@ -77,6 +77,8 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
           p = await Html5Player.create(video);
         }
         if (cancelled) return p.destroy();
+        // The personal volume of the last visit (this browser only, never the room's).
+        p.setVolume(savedVolume());
         created = p;
         session.attach(p, `${kind}:${id}`);
         setPlayer(p);
@@ -165,9 +167,15 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
         case 'F':
           toggleFullscreen();
           break;
+        case 'ArrowUp':
+          stepVolume(player, 0.1);
+          break;
+        case 'ArrowDown':
+          stepVolume(player, -0.1);
+          break;
         case 'm':
         case 'M':
-          player.setMuted(!player.isMuted());
+          toggleMute(player);
           break;
         default:
           return;

@@ -29,6 +29,7 @@ function fakeYouTubeApi(): void {
     private since = performance.now();
     private rate = 1;
     private muted = false;
+    private volume = 100;
     private readonly events: Events;
 
     constructor(el: HTMLElement, opts: { videoId?: string; events?: Events }) {
@@ -93,6 +94,8 @@ function fakeYouTubeApi(): void {
     getVideoLoadedFraction(): number { return 1; }
     getVideoData(): { title: string } { return { title: 'Vidéo de test' }; }
     isMuted(): boolean { return this.muted; }
+    getVolume(): number { return this.volume; }
+    setVolume(volume: number): void { this.volume = Math.max(0, Math.min(100, Math.round(volume))); }
     mute(): void { this.muted = true; }
     unMute(): void { this.muted = false; }
     destroy(): void {}

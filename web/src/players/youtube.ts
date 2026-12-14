@@ -21,6 +21,8 @@ interface YTPlayer {
   getVideoLoadedFraction(): number;
   getVideoData?(): { title?: string };
   isMuted(): boolean;
+  getVolume(): number;
+  setVolume(volume: number): void;
   mute(): void;
   unMute(): void;
   destroy(): void;
@@ -156,6 +158,9 @@ export class YouTubePlayer implements Player {
   userSeek(seconds: number): void { this.yt.seekTo(seconds, true); }
   isMuted(): boolean { return this.yt.isMuted(); }
   setMuted(muted: boolean): void { if (muted) this.yt.mute(); else this.yt.unMute(); }
+  /** Personal volume, 0–1 (the API counts 0–100). Never sent to the room. */
+  getVolume(): number { return this.yt.getVolume() / 100; }
+  setVolume(volume: number): void { this.yt.setVolume(Math.round(volume * 100)); }
   getTime(): number { return this.yt.getCurrentTime() ?? 0; }
   getRate(): number { return this.yt.getPlaybackRate?.() ?? 1; }
   setRate(rate: number): void { this.yt.setPlaybackRate(rate); }

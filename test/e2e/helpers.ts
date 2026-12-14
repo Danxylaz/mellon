@@ -27,3 +27,11 @@ export async function createRoom(page: Page, nickname = 'Léa'): Promise<string>
   await page.evaluate(() => document.fonts.ready);
   return new URL(page.url()).pathname.split('/').pop()!;
 }
+
+/** The host picks the test video (the fake YouTube player, see fake-youtube.ts). */
+export async function chooseYouTube(page: Page): Promise<void> {
+  await page.getByLabel('Lien de la vidéo').fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await page.getByRole('button', { name: 'Regarder' }).click();
+  await expect(page.getByTestId('fake-youtube')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vidéo de test' })).toBeVisible();
+}
