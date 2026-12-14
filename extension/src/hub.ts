@@ -209,7 +209,7 @@ export class Hub {
     if (!this.hello && !this.opened) return;
     // Un onglet d'une autre version (extension pas à jour…) ne doit pas faire échouer les autres.
     if (this.hello && msg.v !== this.hello.v) {
-      peer.post({ t: 'msg', data: JSON.stringify({ t: 'error', code: 'bad_version', message: 'Version incompatible : recharge la page ou mets à jour l’extension.' } satisfies ServerMessage) });
+      peer.post({ t: 'msg', data: JSON.stringify({ t: 'error', code: 'bad_version', message: 'Version incompatible : recharge la page ou mets à jour l’extension.' } satisfies ServerMessage) });
       return this.detachAndClose(peer);
     }
     state.joined = true;

@@ -90,10 +90,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
       if (msg.t === 'hello') {
         if (memberId) return;
-        if (msg.v !== PROTOCOL_VERSION) return fail('bad_version', 'Version incompatible : recharge la page ou mets à jour l’extension.');
+        if (msg.v !== PROTOCOL_VERSION) return fail('bad_version', 'Version incompatible : recharge la page ou mets à jour l’extension.');
         const code = msg.room.toUpperCase();
         room = ROOM_CODE_RE.test(code) ? rooms.get(code) : undefined;
-        if (!room) return fail('room_not_found', "Ce salon n'existe pas (ou plus).");
+        if (!room) return fail('room_not_found', 'Ce salon n’existe pas (ou plus).');
         const r = room.join(msg, sink);
         if ('error' in r) return fail(r.error, r.error === 'room_full' ? 'Le salon est plein.' : 'Pseudo invalide.');
         memberId = r.memberId;

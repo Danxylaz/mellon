@@ -1,26 +1,71 @@
-:root { color-scheme: dark; --line: rgba(195, 211, 240, .18); --muted: #98a2b1; --accent: #c3d3f0; --ink: #0d1015; }
-body { margin: 0; width: 320px; background: #0d1015; color: #e6eaf1; font: 14px/1.45 system-ui, sans-serif; }
-header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-header svg { width: 18px; height: 18px; color: var(--accent); filter: drop-shadow(0 0 5px rgba(154, 184, 236, .4)); }
-h1 { margin: 0; font: 20px "Cormorant Garamond", Georgia, serif; letter-spacing: .02em; }
-main { padding: 14px 16px 16px; display: grid; gap: 10px; }
+/*
+ * Extension popup (click on the Mellon icon). Same DESIGN.md tokens as the site and the
+ * panels (extension/src/overlay.css): keep the three in step.
+ */
+:root {
+  color-scheme: dark;
+  --background: #0d1613;
+  --surface: #142320;
+  --surface-raised: #1e2f2a;
+  --border: #22352f;
+  --input-border: #2c433c;
+  --foreground: #e6eee9;
+  --muted-foreground: #a7b8b0;
+  --decorative: #6f837a;
+  --primary: #d9b95e;
+  --primary-hover: #efd58c;
+  --primary-foreground: #0d1613;
+  --silver: #c9d6cf;
+  --destructive: #e07a6b;
+  --rounded-sm: 9px;
+  --rounded-md: 12px;
+  --touch-target: 44px;
+  --motion-fast: 120ms ease-out;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: Outfit, var(--font-sans);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; width: 340px; background: var(--background); color: var(--foreground); font: 400 15px/1.4 var(--font-sans); }
+header { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+header svg { width: 17px; height: 20px; color: var(--primary); flex: none; }
+h1 { margin: 0; font: 700 20px/1 var(--font-display); }
+main { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } /* minmax: a field never widens the popup */
 p { margin: 0; }
-.muted { color: var(--muted); font-size: 13px; }
-label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-input { font: inherit; color: inherit; background: #000; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
-input:focus { outline: none; border-color: var(--accent); }
-button { font: inherit; cursor: pointer; border-radius: 8px; padding: 8px 12px; border: 1px solid var(--line); background: transparent; color: inherit; }
-button.primary { background: var(--accent); color: var(--ink); border-color: transparent; }
-button:hover { border-color: var(--accent); }
-.error { color: #e06c6c; font-size: 13px; }
-code { font: 13px ui-monospace, monospace; letter-spacing: .06em; color: var(--accent); }
+.muted { color: var(--muted-foreground); font-size: 13px; }
+form { display: grid; gap: 12px; }
+label { display: grid; gap: 6px; font: 500 14px/1.4 var(--font-sans); color: var(--foreground); }
+input {
+  min-width: 0; min-height: var(--touch-target); padding: 0 12px;
+  font: 400 15px/1.4 var(--font-sans); color: var(--foreground);
+  background: var(--background); border: 1px solid var(--input-border); border-radius: var(--rounded-md);
+}
+input::placeholder { color: var(--muted-foreground); }
+input:focus { outline: none; border-color: var(--primary); }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* Buttons (DESIGN.md › Button): gold outline by default, solid gold for the main action. */
+button {
+  min-height: var(--touch-target); padding: 0 16px; cursor: pointer;
+  font: 500 14px/1.4 var(--font-sans); color: var(--primary); background: transparent;
+  border: 1px solid var(--primary); border-radius: var(--rounded-md);
+  transition: background-color var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast);
+}
+button:hover { color: var(--primary-hover); border-color: var(--primary-hover); }
+button.primary { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+button.primary:hover { background: var(--primary-hover); }
+.error { color: var(--destructive); font-size: 13px; }
+/* The room code (DESIGN.md › code): letter spacing, tabular figures. */
+code { font: 500 14px/1 var(--font-sans); letter-spacing: 1.5px; font-variant-numeric: tabular-nums; color: var(--foreground); }
 .row { display: flex; gap: 8px; }
 .row > * { flex: 1; }
-.status { display: flex; align-items: baseline; gap: 6px; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; flex: none; align-self: center; }
-.dot.on { background: #3fb950; box-shadow: 0 0 6px #3fb950; }
-.session { display: grid; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.status { display: flex; align-items: baseline; gap: 8px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--decorative); flex: none; align-self: center; }
+.dot.on { background: var(--silver); }
+.session { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .row.rename input { min-width: 0; }
 .row.rename > button { flex: 0 0 auto; }
-#update { margin: 12px 16px 0; padding: 8px 10px; border: 1px solid rgba(217, 164, 65, .5); border-radius: 10px; display: grid; gap: 8px; font-size: 13px; }
-#update[hidden] { display: none; }
+#update {
+  margin: 12px 16px 0; padding: 12px; display: grid; gap: 12px; font-size: 14px;
+  background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--rounded-md);
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

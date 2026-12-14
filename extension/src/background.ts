@@ -249,7 +249,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       if (!live) {
         const r = await fetch(`${server}/api/rooms/${room}`).catch(() => null);
         if (!r) throw new Error('Serveur Mellon injoignable.');
-        if (r.status === 404) throw new Error("Ce salon n'existe pas (ou plus).");
+        if (r.status === 404) throw new Error('Ce salon n’existe pas (ou plus).');
       }
       const name = live?.name ?? cleanName(msg.name);
       if (!name) throw new Error('Choisis un pseudo.');

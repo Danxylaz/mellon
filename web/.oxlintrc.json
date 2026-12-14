@@ -1,0 +1,32 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "jsPlugins": ["@shadcn/lint"],
+  "categories": { "correctness": "error" },
+  "ignorePatterns": ["public/**"],
+  "settings": {
+    "shadcn": {
+      "note": "See DESIGN.md: tokens live in src/styles/globals.css, variants in src/components/ui/."
+    }
+  },
+  "rules": {
+    "shadcn/no-raw-colors": ["error", { "allow": [], "deny": ["*-white", "*-black"] }],
+    "shadcn/no-restyle": [
+      "error",
+      {
+        "allow": ["layout"],
+        "contracts": [
+          {
+            "pattern": "^(CardContent|AlertDescription)$",
+            "allow": ["layout", "gap-*", "gap-x-*", "gap-y-*"]
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/components/ui/**"],
+      "rules": { "shadcn/no-restyle": "off" }
+    }
+  ]
+}

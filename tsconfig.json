@@ -1,5 +1,7 @@
 {
   // Sert uniquement à vérifier les types (`npm run typecheck`) : esbuild compile.
+  // The website (web/) has its own web/tsconfig.json (React, Bundler resolution). The
+  // files of web/src that the extension imports are still checked here through it.
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
@@ -13,5 +15,5 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true
   },
-  "include": ["shared", "server", "web/src", "extension/src", "test"]
+  "include": ["shared", "server", "extension/src", "test", "playwright.config.ts"]
 }

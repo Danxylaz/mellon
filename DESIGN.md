@@ -28,6 +28,11 @@ typography:
     fontWeight: 700
     lineHeight: 1.05
     letterSpacing: 0px
+  display-sm:
+    fontFamily: Outfit
+    fontSize: 36px
+    fontWeight: 700
+    lineHeight: 1.1
   title:
     fontFamily: Outfit
     fontSize: 22px
@@ -167,6 +172,7 @@ Mapping to shadcn/ui CSS variables (Tailwind v4, in `:root`, single dark theme):
 ## Typography
 
 - **Outfit** for the logo, large headings (`display`) and section or video titles (`title`).
+- `display` becomes `display-sm` below 640px wide, so large headings stay readable on phones.
 - **Inter** for everything else: body text, labels, buttons, chat.
 - The room code (e.g. `K7F-2QX`) uses the `code` style: letter spacing and tabular figures.
 - Playback times (`24:13`) use tabular figures (`font-variant-numeric: tabular-nums`) so they don't jitter.
@@ -175,15 +181,19 @@ Mapping to shadcn/ui CSS variables (Tailwind v4, in `:root`, single dark theme):
 ## Layout
 
 - **Home:** header (logo on the left, "Installer l’extension" link on the right), then centered content, max width 1040px: heading, subheading, two side-by-side cards ("Créer un salon", "Rejoindre des amis") that stack on mobile, then the row of platform chips.
-- **Room:** header (logo, room code, control mode, "Inviter" button), then a row that wraps on mobile:
+- **Header (every page):** the logo alone on the left, the page's actions on the right. The header content follows the same 1440px max width as the room, centered; its bottom border runs the full width.
+- **Room:** header with the logo alone on the left and, on the right, the room code then the control mode (tapping the room code copies the invite link, so there is no separate "Inviter" button). Below 640px the control mode moves into the "Sur le canapé" card: the header reads logo, then room code, with no overflow. Then a row that wraps on mobile:
   - on the left, the **player** in 16:9 with its control bar at the bottom, then the video title and the sync status pill;
   - on the right (about 320px), the **"Sur le canapé · N"** card (participant list with each person's state), then the **Chat** card, which fills the remaining height.
+  - **Room content width:** at most 1440px, centered (`max-w-360`).
+  - **The player and its title always fit in the window:** video + control bar + title row (title, sync pill, "Changer de vidéo") never need scrolling, with a 16px margin at the bottom. The player column is centered and at most (100dvh − 199px − title row height) × 16/9 wide, so the video height is capped and its width follows in 16:9. The 199px are the 72px header, the 24px top padding, the 69px YouTube control bar, the 2px frame border, the 16px gap and the 16px bottom margin. The title row's height is measured on the page (ResizeObserver), so a title on two lines still fits. A banner above the player is not counted (accepted). Fullscreen ignores the cap. Checked by Playwright at 375×667, 1366×768, 1440×900, 1920×920, 1920×1080 and 2560×1440, and with a two-line title.
+- **Extension:** same header ("Créer un salon" link on the right), then content max width 1040px: `display` heading and lead text, the install status, the Chrome and Firefox download cards side by side (stacked on mobile), then "Mettre à jour", "Comment ça marche" and "Vie privée" as `title` sections with numbered steps.
 - Spacing on a 4px grid. Horizontal page margins: `page-x`. Gap between columns and cards: 20px.
 - Below 768px wide, everything stacks: player, then participants, then chat.
 
 ## Elevation & Depth
 
-No drop shadows. Depth comes from background steps (`background` < `surface` < `surface-raised`) and 1px `border` outlines. Only the player's control bar is semi-transparent (`player` at 85% opacity).
+No drop shadows. Depth comes from background steps (`background` < `surface` < `surface-raised`) and 1px `border` outlines. Two layers are semi-transparent: the player's control bar (`player` at 85% opacity) and the dialog backdrop (`background` at 80% opacity, with a light blur), which keeps the page readable behind a dialog without competing with it, even over a bright video.
 
 ## Shapes
 
@@ -223,9 +233,13 @@ Use **shadcn/ui** components and adapt them with the tokens above instead of bui
 - **Avatar:** `avatar`, initial of the nickname, `avatar-*` color.
 - **Participant row:** avatar, nickname ("(toi)" for yourself), state on the right in `caption`: "hôte" in gold, "prêt" in silver, "chargement…" in `muted-foreground`.
 - **Chat message:** nickname in bold in its avatar color, followed by the text. Messages are always rendered as text, never as HTML.
-- **Player control bar:** round 44px gold play/pause button, elapsed time, progress bar (`input-border` track, `primary` fill), total duration.
+- **Player control bar:** round 44px gold play/pause button, elapsed time, progress bar (`input-border` track, `primary` fill), total duration, then sound and fullscreen (44px ghost icon buttons).
+  - **Sound and volume:** the icon follows the level: muted (`VolumeX`), low below 50 % (`Volume1`), high (`Volume2`). Tapping it mutes; unmuting brings back the last volume chosen. On a computer, hovering or focusing the sound control slides out a 96px horizontal volume slider next to it (same Slider: `input-border` track, `primary` fill), like on YouTube. Not shown on touch screens without hover nor where the site cannot set the volume (iPhone and iPad: Safari ignores it, only the device's buttons count): the button alone.
+  - **Keyboard:** Space play/pause, ← → ±5 s, ↑ ↓ volume ±10 %, M mute, F fullscreen. On the volume slider itself, the arrows also move by 10 %.
+  - **Accessibility:** the slider is labeled "Volume" and announces a percentage ("40 %"), or "Son coupé" when muted.
+  - **The volume is personal:** never synchronized with the room nor sent to the server. It is kept only in this browser (`localStorage`, `mellon.volume`) for the next visit.
 - **ScrollArea** for the message list, **Sonner** (toasts) for notifications ("Lien copié", errors).
-- **Extension overlay:** same tokens, declared as CSS variables inside its Shadow DOM.
+- **Extension overlay:** same tokens, declared as CSS variables inside its Shadow DOM. A 340px `sidebar-card` panel on the right of the video (header with logo, room code and connection dot; « Sur le canapé · N »; chat; message field), or a round 44px button with the logo when collapsed (gold unread badge). The popup uses the same tokens. Inter and Outfit when installed, otherwise the system font.
 
 ## Do's and Don'ts
 

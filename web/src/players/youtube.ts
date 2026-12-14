@@ -20,6 +20,11 @@ interface YTPlayer {
   setPlaybackRate(rate: number): void;
   getVideoLoadedFraction(): number;
   getVideoData?(): { title?: string };
+  isMuted(): boolean;
+  getVolume(): number;
+  setVolume(volume: number): void;
+  mute(): void;
+  unMute(): void;
   destroy(): void;
 }
 interface YTNamespace {
@@ -70,8 +75,21 @@ export class YouTubePlayer implements Player {
     this.poll = setInterval(() => this.detectSeek(), 250);
   }
 
-  /** Crée le lecteur dans `container` et attend qu'il soit prêt. */
-  static async create(container: HTMLElement, videoId: string, onError: (msg: string) => void): Promise<YouTubePlayer> {
+  /**
+   * Crée le lecteur dans `container` et attend qu'il soit prêt.
+   *
+   * `controls: false`: the site draws its own control bar, outside the iframe. YouTube's
+   * keyboard shortcuts and fullscreen button go with it (the site provides both). The
+   * YouTube logo and ads stay, drawn by YouTube inside the iframe: the site must never
+   * cover them (YouTube API terms).
+   */
+  static async create(
+    container: HTMLElement,
+    videoId: string,
+    onError: (msg: string) => void,
+    options: { controls?: boolean } = {},
+  ): Promise<YouTubePlayer> {
+    const controls = options.controls ?? true;
     const YT = await loadApi();
     const el = document.createElement('div');
     container.replaceChildren(el);
@@ -82,7 +100,12 @@ export class YouTubePlayer implements Player {
         videoId,
         width: '100%',
         height: '100%',
-        playerVars: { playsinline: 1, rel: 0, origin: location.origin },
+        playerVars: {
+          playsinline: 1, rel: 0, origin: location.origin,
+          // No `fs: 0`: the iframe keeps its fullscreen permission (allowfullscreen); with
+          // controls: 0, YouTube shows no fullscreen button anyway.
+          ...(controls ? {} : { controls: 0, disablekb: 1, iv_load_policy: 3 }),
+        },
         events: {
           onReady: () => { ready = true; wrapper = new YouTubePlayer(yt); resolve(wrapper); },
           onStateChange: (e: { data: number }) => wrapper?.onState(e.data),
@@ -96,6 +119,9 @@ export class YouTubePlayer implements Player {
     });
   }
 
+  // Called from the static `create` (`wrapper?.onState`): Oxlint does not follow the
+  // variable's type and reports it as unused.
+  // oxlint-disable-next-line no-unused-private-class-members
   private onState(s: number): void {
     this.state = s;
     switch (s) {
@@ -124,6 +150,17 @@ export class YouTubePlayer implements Player {
     this.lastTime = seconds; // ce saut-là vient de nous : pas besoin de le « détecter »
     this.lastCheck = performance.now();
   }
+  /**
+   * A seek asked by the person (the site's control bar), unlike seek() which applies the
+   * room's position. It is not marked as ours, so the 250 ms poll reports it as 'seeked',
+   * exactly like a seek made with YouTube's own controls, and the sync engine sends it.
+   */
+  userSeek(seconds: number): void { this.yt.seekTo(seconds, true); }
+  isMuted(): boolean { return this.yt.isMuted(); }
+  setMuted(muted: boolean): void { if (muted) this.yt.mute(); else this.yt.unMute(); }
+  /** Personal volume, 0–1 (the API counts 0–100). Never sent to the room. */
+  getVolume(): number { return this.yt.getVolume() / 100; }
+  setVolume(volume: number): void { this.yt.setVolume(Math.round(volume * 100)); }
   getTime(): number { return this.yt.getCurrentTime() ?? 0; }
   getRate(): number { return this.yt.getPlaybackRate?.() ?? 1; }
   setRate(rate: number): void { this.yt.setPlaybackRate(rate); }

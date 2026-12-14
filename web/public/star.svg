@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Étoile à huit branches, tracée avec la couleur du texte (currentColor). -->
-  <symbol id="star" viewBox="0 0 32 32">
-    <path fill="currentColor" d="M16 1.5l2.2 9.2 8.1-4.9-4.9 8.1 9.2 2.1-9.2 2.2 4.9 8.1-8.1-4.9L16 30.5l-2.2-9.1-8.1 4.9 4.9-8.1L1.5 16l9.1-2.1-4.9-8.1 8.1 4.9z"/>
-    <circle cx="16" cy="16" r="2.6" fill="currentColor" opacity=".55"/>
-  </symbol>
-</svg>

@@ -193,7 +193,7 @@ export class SyncEngine {
     if (!contradicts) return;
 
     if (!this.client.canControl) {
-      this.hooks.onRefused?.("Seul l'hôte contrôle la lecture dans ce salon.");
+      this.hooks.onRefused?.('Seul l’hôte contrôle la lecture dans ce salon.');
       this.apply(true); // on annule l'action locale
       return;
     }

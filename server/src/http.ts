@@ -4,10 +4,12 @@
  * Pas de framework (Express…) : il n'y a qu'une poignée de routes, et le module
  * `node:http` suffit. Ça permet aussi de voir ce qui se passe vraiment.
  */
+import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { CSP_NONCE_PLACEHOLDER, isAppRoute } from '../../shared/app-routes.ts';
 import { ROOM_CODE_RE, type ControlMode } from '../../shared/protocol.ts';
 import { VERSION_RE, type ExtensionInfo } from '../../shared/version.ts';
 import { TokenBucket } from './limits.ts';
@@ -44,12 +46,13 @@ const VIDEO_TYPES: Record<string, string> = {
  * Si un jour un message de chat arrivait à injecter du HTML, le navigateur refuserait
  * quand même d'exécuter un script venu d'ailleurs.
  */
-const CSP = [
+const csp = (nonce?: string) => [
   "default-src 'self'",
   "script-src 'self' https://www.youtube.com https://s.ytimg.com",
   "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
-  "style-src 'self' https://fonts.googleapis.com",
-  "font-src https://fonts.gstatic.com",
+  // React pages: <style> tags must carry this response's nonce (see serveApp).
+  `style-src 'self'${nonce ? ` 'nonce-${nonce}'` : ''} https://fonts.googleapis.com`,
+  "font-src 'self' https://fonts.gstatic.com", // 'self': fonts bundled by Vite (@fontsource)
   "img-src 'self' data: https://i.ytimg.com",
   "media-src 'self'",
   "connect-src 'self'",
@@ -57,6 +60,7 @@ const CSP = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join('; ');
+const CSP = csp();
 
 export function createHttpHandler(rooms: RoomManager, opts: HttpOptions) {
   const createBuckets = new Map<string, TokenBucket>();
@@ -103,7 +107,7 @@ export function createHttpHandler(rooms: RoomManager, opts: HttpOptions) {
       // Dernière version de l'extension : l'extension et le site proposent la mise à jour.
       if (p === '/api/extension' && req.method === 'GET') {
         const info = await extensionInfo(opts.webDir);
-        if (!info) return json(res, 503, { error: 'Version de l’extension inconnue (build incomplet ?).' });
+        if (!info) return json(res, 503, { error: 'Version de l’extension inconnue (build incomplet ?).' });
         res.setHeader('Access-Control-Allow-Origin', '*'); // information publique
         return json(res, 200, info);
       }
@@ -119,9 +123,8 @@ export function createHttpHandler(rooms: RoomManager, opts: HttpOptions) {
 
       // ---- Pages
       if (req.method !== 'GET' && req.method !== 'HEAD') return text(res, 405, 'Méthode non autorisée');
-      if (p === '/') return serveStatic(res, opts.webDir, 'index.html');
-      if (/^\/r\/[A-Za-z0-9]{6}\/?$/.test(p)) return serveStatic(res, opts.webDir, 'room.html');
-      if (p === '/extension') return serveStatic(res, opts.webDir, 'extension.html');
+      // React app (web/index.html): the pages listed in shared/app-routes.ts.
+      if (isAppRoute(p)) return serveApp(res, opts.webDir);
       return serveStatic(res, opts.webDir, p.slice(1));
     } catch (err) {
       console.error('[http]', err);
@@ -181,6 +184,25 @@ function safeJoin(root: string, rel: string): string | null {
   return full === root || full.startsWith(root + path.sep) ? full : null;
 }
 
+/**
+ * The React app's page (web/index.html built by Vite), with a fresh CSP nonce: a random
+ * value, different on every request, that an attacker cannot guess in advance. The
+ * browser then accepts only the <style> tags that carry it (Radix adds one for dialogs).
+ */
+async function serveApp(res: ServerResponse, root: string): Promise<void> {
+  const html = await readFile(path.join(root, 'index.html'), 'utf8').catch(() => null);
+  if (html === null) return text(res, 404, 'Introuvable');
+  const nonce = randomBytes(16).toString('base64');
+  const body = html.replaceAll(CSP_NONCE_PLACEHOLDER, nonce);
+  res.writeHead(200, {
+    'Content-Type': TYPES['.html']!,
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-cache',
+    'Content-Security-Policy': csp(nonce),
+  });
+  res.end(body);
+}
+
 async function serveStatic(res: ServerResponse, root: string, rel: string): Promise<void> {
   const file = safeJoin(root, rel);
   const st = file ? await stat(file).catch(() => null) : null;
@@ -189,8 +211,9 @@ async function serveStatic(res: ServerResponse, root: string, rel: string): Prom
   const headers: Record<string, string | number> = {
     'Content-Type': TYPES[ext] ?? 'application/octet-stream',
     'Content-Length': st.size,
-    // HTML : toujours revalider. JS/CSS : leurs noms ne changent pas, donc cache court.
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+    // HTML: always revalidate. Vite assets (/assets/*) carry a content hash in their name,
+    // so they never change and can be cached for good. Other files: short cache.
+    'Cache-Control': ext === '.html' ? 'no-cache' : rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
   };
   if (ext === '.html') headers['Content-Security-Policy'] = CSP;
   if (ext === '.zip') headers['Content-Disposition'] = `attachment; filename="${path.basename(file)}"`;

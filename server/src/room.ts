@@ -14,9 +14,9 @@ import {
 import { expectedPosition } from '../../shared/playback.ts';
 import { TokenBucket } from './limits.ts';
 
-/** « Aragorn a choisi un épisode Netflix » quand on n'a pas (encore) le titre. */
-const PLATFORM_NOUN: Partial<Record<MediaSource['kind'], string>> = {
-  netflix: 'un contenu Netflix', prime: 'un contenu Prime Video', crunchyroll: 'un épisode Crunchyroll',
+/** « Aragorn a choisi un contenu Netflix » when there is no title (yet). Never the raw id. */
+const SOURCE_NOUN: Record<MediaSource['kind'], string> = {
+  youtube: 'une vidéo YouTube', file: 'une vidéo du serveur', netflix: 'un contenu Netflix', prime: 'un contenu Prime Video', crunchyroll: 'un épisode Crunchyroll',
   disney: 'un contenu Disney+', generic: 'une vidéo sur un autre site',
 };
 import { cleanName } from './validate.ts';
@@ -130,7 +130,7 @@ export class Room {
 
     sink.send({ t: 'welcome', you: member.id, room: this.snapshot(), chat: this.chat });
     if (!isReturning) this.system(`${name} a rejoint le salon.`);
-    else if (renamedFrom) this.system(`${renamedFrom} s'appelle maintenant ${name}.`);
+    else if (renamedFrom) this.system(`${renamedFrom} s’appelle maintenant ${name}.`);
     this.evaluateWaiting();
     this.broadcast('join', member.id);
     return { memberId: member.id };
@@ -194,14 +194,14 @@ export class Room {
   }
 
   private onControl(m: Member, msg: Extract<ClientMessage, { t: 'control' }>): void {
-    if (!this.canControl(m)) return this.refuse(m, 'not_allowed', "Seul l'hôte contrôle la lecture dans ce salon.");
+    if (!this.canControl(m)) return this.refuse(m, 'not_allowed', 'Seul l’hôte contrôle la lecture dans ce salon.');
     if (!this.source) return;
     const now = Date.now();
 
     // Conflit : deux personnes agissent en même temps. Si quelqu'un d'autre vient de
     // changer l'état (< 500 ms) et que ce client ne l'avait pas encore vu, on garde le premier.
     if (msg.baseSeq < this.playback.seq && this.lastChange.by && this.lastChange.by !== m.id && now - this.lastChange.at < 500) {
-      return this.refuse(m, 'conflict', "Quelqu'un d'autre vient d'agir au même moment.");
+      return this.refuse(m, 'conflict', 'Quelqu’un d’autre vient d’agir au même moment.');
     }
 
     // Compensation de latence : l'action a eu lieu à `at` (horloge serveur), pas à la
@@ -242,7 +242,7 @@ export class Room {
   }
 
   private onSource(m: Member, source: MediaSource): void {
-    if (!this.canControl(m)) return this.refuse(m, 'not_allowed', "Seul l'hôte peut changer de vidéo.");
+    if (!this.canControl(m)) return this.refuse(m, 'not_allowed', 'Seul l’hôte peut changer de vidéo.');
     this.source = source;
     this.intentPlaying = false;
     this.clearWaiting();
@@ -257,7 +257,7 @@ export class Room {
     // Titre manquant (lien YouTube) : on le cherche, puis on complète l'annonce.
     // Pour Netflix & co, impossible côté serveur : l'extension l'enverra (onTitle).
     const announce = (title: string | undefined) =>
-      this.system(title ? `${m.name} a choisi : ${title}` : `${m.name} a choisi ${PLATFORM_NOUN[source.kind] ?? `: ${source.id}`}`);
+      this.system(title ? `${m.name} a choisi : ${title}` : `${m.name} a choisi ${SOURCE_NOUN[source.kind]}`);
     if (source.title || !this.opts.resolveTitle) return announce(source.title);
     void this.opts.resolveTitle(source).catch(() => undefined).then((title) => {
       if (this.source !== source) return; // une autre vidéo a été choisie entre-temps
@@ -275,14 +275,14 @@ export class Room {
     if (!s || s.title || !title || m.contentId !== `${s.kind}:${s.id}`) return;
     this.source = { ...s, title };
     this.broadcast('meta', m.id);
-    this.system(`On regarde : ${title}`);
+    this.system(`On regarde : ${title}`);
   }
 
   private onChat(m: Member, raw: string): void {
     const text = raw.trim().slice(0, LIMITS.chatMax);
     if (!text) return;
     if (!m.chatBucket.take()) {
-      m.sink?.send({ t: 'notice', code: 'rate_limited', message: 'Doucement, ami : trop de messages à la suite.' });
+      m.sink?.send({ t: 'notice', code: 'rate_limited', message: 'Doucement : trop de messages d’un coup.' });
       return;
     }
     this.pushChat({ id: String(++this.chatSeq), at: Date.now(), from: m.id, name: m.name, text });
@@ -292,30 +292,30 @@ export class Room {
     const name = cleanName(raw, LIMITS.nameMax);
     if (!name || name === m.name) return;
     if (!m.chatBucket.take()) {
-      m.sink?.send({ t: 'notice', code: 'rate_limited', message: 'Doucement, ami : trop de changements à la suite.' });
+      m.sink?.send({ t: 'notice', code: 'rate_limited', message: 'Doucement : trop de changements d’un coup.' });
       return;
     }
     const old = m.name;
     m.name = name;
     this.broadcast('members', m.id);
-    this.system(`${old} s'appelle maintenant ${name}.`);
+    this.system(`${old} s’appelle maintenant ${name}.`);
   }
 
   private onMode(m: Member, mode: ControlMode): void {
-    if (m.id !== this.hostId) return this.refuse(m, 'not_allowed', "Seul l'hôte peut changer ce réglage.");
+    if (m.id !== this.hostId) return this.refuse(m, 'not_allowed', 'Seul l’hôte peut changer ce réglage.');
     if (this.mode === mode) return;
     this.mode = mode;
-    this.system(mode === 'host' ? "Désormais, seul l'hôte contrôle la lecture." : 'Désormais, tout le monde contrôle la lecture.');
+    this.system(mode === 'host' ? 'Désormais, seul l’hôte contrôle la lecture.' : 'Désormais, tout le monde contrôle la lecture.');
     this.broadcast('mode', m.id);
   }
 
   private onForceResume(m: Member): void {
-    if (!this.canControl(m)) return this.refuse(m, 'not_allowed', "Seul l'hôte peut relancer sans attendre.");
+    if (!this.canControl(m)) return this.refuse(m, 'not_allowed', 'Seul l’hôte peut relancer sans attendre.');
     if (this.waiting) this.giveUpWaiting();
   }
 
   private onTransferHost(m: Member, to: string): void {
-    if (m.id !== this.hostId) return this.refuse(m, 'not_allowed', "Seul l'hôte peut passer la main.");
+    if (m.id !== this.hostId) return this.refuse(m, 'not_allowed', 'Seul l’hôte peut passer la main.');
     const target = this.members.get(to);
     if (!target || !target.sink) return;
     this.hostId = target.id;
