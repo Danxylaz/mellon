@@ -1,9 +1,10 @@
 /**
  * Pages rendered by the React app (web/index.html). Both the Node server and the Vite dev
  * server read this list, so a page moves from the legacy site to React in one place.
- * Client-side routing itself lives in web/src/App.tsx; keep the two in step.
+ * Client-side routing itself lives in web/src/app.tsx; keep the two in step.
  */
 const APP_ROUTES: RegExp[] = [
+  /^\/$/, // home
   /^\/design\/?$/, // theme preview, migration step 1
 ];
 

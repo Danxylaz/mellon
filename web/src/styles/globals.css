@@ -210,10 +210,6 @@
   body {
     @apply bg-background text-body text-foreground font-sans antialiased;
   }
-  /* The room code (K7F-2QX) and playback times use tabular figures (DESIGN.md › Typography). */
-  .tabular {
-    font-variant-numeric: tabular-nums;
-  }
 }
 
 @utility duration-fast {

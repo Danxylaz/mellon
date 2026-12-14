@@ -89,7 +89,7 @@ export function DesignPage() {
           <p className="text-body-sm text-muted-foreground">Séries, films et vidéos synchronisés entre amis.</p>
           <p className="text-label">Libellé · Ton pseudo</p>
           <p className="text-caption text-muted-foreground">Léa a reculé à 23:58</p>
-          <p className="text-code tabular">K7F-2QX</p>
+          <p className="text-code tabular-nums">K7F-2QX</p>
         </section>
 
         <section className="flex flex-col gap-4">

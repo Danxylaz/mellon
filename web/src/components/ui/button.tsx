@@ -16,7 +16,7 @@ const buttonVariants = cva(
         secondary: "bg-secondary text-secondary-foreground hover:bg-input",
         ghost: "text-foreground hover:bg-surface-raised",
         destructive: "bg-destructive/15 text-destructive hover:bg-destructive/25 focus-visible:ring-destructive/40",
-        link: "h-auto px-0 text-primary underline-offset-4 hover:underline",
+        link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
         default: "h-12 gap-2 px-5",
@@ -25,6 +25,9 @@ const buttonVariants = cva(
         "icon-lg": "size-12",
       },
     },
+    // A link keeps the 44px touch target but no side padding, so its text lines up with
+    // the page margin.
+    compoundVariants: [{ variant: "link", className: "h-auto min-h-11 px-0" }],
     defaultVariants: {
       variant: "default",
       size: "default",

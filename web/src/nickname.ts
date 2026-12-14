@@ -35,9 +35,11 @@ export function setNick(name: string): void {
 /**
  * Démarre la synchronisation. `onChange` reçoit les pseudos choisis ailleurs (autre
  * onglet du site, popup ou panneau de l'extension).
+ *
+ * Returns a function that stops listening (a React effect calls it on unmount).
  */
-export function syncNick(onChange: (name: string) => void): void {
-  window.addEventListener('message', (e: MessageEvent) => {
+export function syncNick(onChange: (name: string) => void): () => void {
+  const onMessage = (e: MessageEvent) => {
     if (e.origin !== location.origin) return;
     const m = e.data as { source?: unknown; type?: unknown; name?: unknown; at?: unknown } | null;
     if (!m || m.source !== 'mellon-extension' || m.type !== 'name' || typeof m.name !== 'string' || typeof m.at !== 'number') return;
@@ -46,12 +48,18 @@ export function syncNick(onChange: (name: string) => void): void {
     if (!name || (mine && (m.at <= mine.at || name === mine.name))) return;
     save({ name, at: m.at });
     onChange(name);
-  });
-  window.addEventListener('storage', (e) => {
+  };
+  const onStorage = (e: StorageEvent) => {
     if (e.key === NAME && e.newValue) onChange(e.newValue);
-  });
+  };
+  window.addEventListener('message', onMessage);
+  window.addEventListener('storage', onStorage);
   // Donne notre pseudo à l'extension, ou lui demande le sien s'il est plus récent.
   tell(currentNick() ?? { name: '', at: 0 });
+  return () => {
+    window.removeEventListener('message', onMessage);
+    window.removeEventListener('storage', onStorage);
+  };
 }
 
 function save(n: Nick): void {
