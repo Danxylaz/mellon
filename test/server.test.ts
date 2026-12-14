@@ -228,6 +228,20 @@ describe('lecture', () => {
     host.close(); guest.close();
   });
 
+  test('source without a title: the notice names the platform, or the id', async () => {
+    const { code, hostToken } = await createRoom();
+    const host = await Client.join(code, 'Gandalf', { hostToken });
+    const notice = async () => {
+      const m = await host.next<Extract<ServerMessage, { t: 'chat' }>>((x) => x.t === 'chat' && !!x.msg.system && x.msg.text.includes('a choisi'));
+      return m.msg.text;
+    };
+    host.send({ t: 'source', source: { kind: 'youtube', id: 'abcdefghijk' } });
+    assert.equal(await notice(), 'Gandalf a choisi\u00a0: abcdefghijk');
+    host.send({ t: 'source', source: { kind: 'netflix', id: '80100172', url: 'https://www.netflix.com/watch/80100172' } });
+    assert.equal(await notice(), 'Gandalf a choisi un contenu Netflix');
+    host.close();
+  });
+
   test('l’hôte peut relancer sans attendre', async () => {
     const { code, hostToken } = await createRoom();
     const host = await Client.join(code, 'Gandalf', { hostToken });

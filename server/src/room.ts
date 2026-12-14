@@ -257,7 +257,7 @@ export class Room {
     // Titre manquant (lien YouTube) : on le cherche, puis on complète l'annonce.
     // Pour Netflix & co, impossible côté serveur : l'extension l'enverra (onTitle).
     const announce = (title: string | undefined) =>
-      this.system(title ? `${m.name} a choisi : ${title}` : `${m.name} a choisi ${PLATFORM_NOUN[source.kind] ?? ` : ${source.id}`}`);
+      this.system(title ? `${m.name} a choisi : ${title}` : `${m.name} a choisi${source.kind in PLATFORM_NOUN ? ` ${PLATFORM_NOUN[source.kind]}` : ` : ${source.id}`}`);
     if (source.title || !this.opts.resolveTitle) return announce(source.title);
     void this.opts.resolveTitle(source).catch(() => undefined).then((title) => {
       if (this.source !== source) return; // une autre vidéo a été choisie entre-temps
