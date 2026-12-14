@@ -4,57 +4,9 @@ Mellon is a watch-party site (synchronized playback + chat) with an MV3 browser 
 
 **Hard rule:** Mellon never streams protected video and never circumvents DRM. On Netflix, Prime and other platforms, everyone watches with their own account; the extension only relays play, pause, position and speed. Never propose capturing, restreaming or reading the video stream.
 
-## Migration in progress (remove this section when the migration is done)
-
-The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the **`web-react`** branch (pushed to GitHub, not merged, not deployed). Production still runs the legacy site from `main`.
-
-**Done**
-1. Setup: npm workspace `web/`, Vite, Tailwind theme from DESIGN.md, shadcn components adapted to the tokens, CSP nonce, `shared/app-routes.ts`.
-2. Home page (`/`).
-3. Room page (`/r/:code`): `web/src/room/session.ts` wraps the unchanged client + sync engine for `useSyncExternalStore`; components in `web/src/pages/room/`.
-4. `@shadcn/lint` with Oxlint (`web/.oxlintrc.json`, `npm run lint`): no raw Tailwind colors (white and black included), no restyling of components outside layout classes. Zero errors.
-5. Playwright (`npm run test:e2e`, `test/e2e/`): PC Chromium, Firefox and WebKit, iPhone 15 (WebKit), Pixel 7 (Chromium). Screenshots of home, empty room and room with a YouTube video in every format, no horizontal scroll, and a host + guest sync test. Fake YouTube player in `test/e2e/fake-youtube.ts`.
-5b. `/extension` page in React (`web/src/pages/extension-page.tsx`, e2e screenshots and installed/outdated states). Legacy site removed: `.html` pages, `style.css`, `star.svg`, `home.ts`, `room.ts`, `extension-page.ts`, the `/design` preview, their esbuild entry and server routes. Every page is now React; the extension imports only `web/src/core/`, `players/`, `ui.ts` and `nickname.ts`, all kept.
-6. Extension interface on DESIGN.md (version 0.4.0): panels (`extension/src/overlay.css`, tokens as CSS variables in the shadow root) and popup (`extension/popup/popup.css`), logo mark instead of the old star (also the PNG icons), lucide stroke icons instead of glyphs, participant states and avatar colors as on the site. Screenshots in `test/e2e/extension-ui.spec.ts` (harness, made-up data, desktop browsers).
-
-**Remaining**
-7. Deploy with `./scripts/deploy.sh` to mellon.grpbingo.win (direct Cloudflare DNS, no proxy), then check `/healthz` and the pages.
-
-**Decisions taken**
-- The `cn` package is aliased to `web/src/lib/utils.ts` (Vite alias + tsconfig paths): its `createCn` knows the custom text sizes, so `text-title` is not dropped next to `text-foreground` (`test/cn.test.ts`).
-- Custom player control bar for YouTube and hosted files (play/pause, progress, mute, fullscreen; Space, ←/→ ±5 s, F, M). Under YouTube videos so it never covers the YouTube logo or ads; over hosted files, fading after 3 s of playback. It polls the player: `Player.onEvent` belongs to the sync engine. Its seeks use `userSeek()`.
-- Fullscreen puts the player block (video + bar) in fullscreen. Without the Fullscreen API (iPhone), the block covers the window with CSS (`data-fullscreen="window"`); hosted files on iPhone use the system video fullscreen. YouTube gets `controls: 0` but no `fs: 0`, so the iframe keeps `allowfullscreen`.
-- `display` becomes `display-sm` below 640px (DESIGN.md).
-- The logo (`web/src/components/logo.tsx`, `web/public/favicon.svg`, `logoMark()` in `extension/src/overlay.ts`, `extension/popup/popup.html`, `extension/icons/*.png`) is provisional. When it changes, update all of them.
-- Extension fonts: Inter/Outfit only if installed on the computer, otherwise the system font. Decided with the user (2026-12-14): the system font is enough, do not bundle fonts in the extension.
-- The DESIGN.md color values are copied in three places: `web/src/styles/globals.css`, `extension/src/overlay.css`, `extension/popup/popup.css`. Keep them in step.
-- French UI text uses typographic punctuation (’, …, non-breaking space before : ; ? !), server messages included.
-- Anti-flood notice: « Doucement : trop de messages d’un coup. » (no « ami »).
-- The room code in the header is the invite button: a tap copies the link (« Lien copié » toast). No separate « Inviter » button.
-- Room code shown as K7F-2QX; typed with or without the dash, or as a full link; URLs unchanged (`/r/K7F2QX`).
-- Lint runs on **Oxlint**, not ESLint: `@typescript-eslint/parser` needs the TypeScript JS API, which TypeScript 7 (native) no longer has. Oxlint's `correctness` category runs too, as errors. A false positive gets a targeted `oxlint-disable-next-line` with the reason, never a rule turned off without asking the user.
-- `no-raw-colors` uses `allow: []` with its `deny`: a `deny` alone exempts every other raw color.
-- `CardContent` and `AlertDescription` may take `gap-*` (contract in `web/.oxlintrc.json`): they are content slots, and the gap arranges the page's own children.
-- Dialog backdrop: `bg-background/80` instead of shadcn's `bg-black/10`, too faint on the dark theme (DESIGN.md › Elevation & Depth).
-
-**Waiting on the user**
-- Extension test from their PC (procedure below).
-- Fullscreen test on their iPhone (CSS fallback for YouTube).
-- The final logo.
-
-**Extension test procedure.** The extension only talks to the server it was built for, so the React site needs a test build. Never deploy it.
-1. Claude: start the server from a separate worktree of `web-react` in production mode on port 3101 (never touch port 3000, 3773 or the existing cloudflared tunnel), open a separate trycloudflare quick tunnel to it (separate process, isolated `HOME`, note its PID), build with `MELLON_SERVER=<tunnel URL>` in that worktree only, give the user the URL. The zips are on its `/extension` page. Stop the tunnel and the server by PID afterwards.
-2. User, with two browsers (Chrome A + Firefox B, or two Chrome profiles): install the extension (Chrome: unzip, `chrome://extensions` → Developer mode → Load unpacked; Firefox: `about:debugging` → Load Temporary Add-on, then allow the site in `about:addons`).
-3. In A, create a room and paste a Netflix `…/watch/…` link: « Ouvrir sur Netflix et synchroniser » replaces « Installer l’extension Mellon ».
-4. Click it: the Netflix tab opens, the room tab stays connected, and « Sur le canapé » still shows one person, still host.
-5. B joins through the invite link and opens Netflix: play, pause and seek follow both ways; green badge on the extension icon.
-6. Rename in the room: the name changes in the extension panel, and the other way round.
-7. Two room tabs in A: still one person; a tab whose seat is taken shows « Tu es dans un autre onglet » with « Reprendre ici ».
-8. Disable the extension and reload the room tab: the site reconnects on its own WebSocket, no error.
-9. B opens another episode: the « … ne regarde pas la même vidéo que le salon » banner shows.
-
 ## Ideas for later
 
+- **Final logo.** The current door mark is provisional. When it changes, update every copy: `web/src/components/logo.tsx`, `web/public/favicon.svg`, `logoMark()` in `extension/src/overlay.ts`, `extension/popup/popup.html` and `extension/icons/*.png`.
 - Make Mellon installable on the home screen (PWA: web app manifest, icons, `display: standalone`), for a real fullscreen on iPhone, where Safari has no Fullscreen API for anything but `<video>`.
 
 ## Architecture
@@ -129,6 +81,17 @@ In the extension, the service worker keeps **one** connection per seat (server +
 - **Do not touch** the cloudflared tunnel or port 3773: they belong to another service.
 - **Releasing a new extension version:** bump `version` in `extension/manifest.json` **and** in `package.json`, then deploy. `GET /api/extension` then announces the update to installed extensions.
 - **Logs:** `journalctl -u mellon -f`, `/var/log/caddy/mellon.log`.
+
+**Extension test procedure** (before releasing a new extension or site version). The extension only talks to the server it was built for, so testing unreleased code needs a test build. Never deploy it.
+1. Claude: start the server from a separate worktree of the branch under test, in production mode on port 3101 (never touch port 3000, 3773 or the existing cloudflared tunnel), open a separate trycloudflare quick tunnel to it (separate process, isolated `HOME`, note its PID), build with `MELLON_SERVER=<tunnel URL>` in that worktree only, give the user the URL. The zips are on its `/extension` page. Stop the tunnel and the server by PID afterwards.
+2. User, with two browsers (Chrome A + Firefox B, or two Chrome profiles): install the extension (Chrome: unzip, `chrome://extensions` → Developer mode → Load unpacked; Firefox: `about:debugging` → Load Temporary Add-on, then allow the site in `about:addons`).
+3. In A, create a room and paste a Netflix `…/watch/…` link: « Ouvrir sur Netflix et synchroniser » replaces « Installer l’extension Mellon ».
+4. Click it: the Netflix tab opens, the room tab stays connected, and « Sur le canapé » still shows one person, still host.
+5. B joins through the invite link and opens Netflix: play, pause and seek follow both ways; green badge on the extension icon.
+6. Rename in the room: the name changes in the extension panel, and the other way round.
+7. Two room tabs in A: still one person; a tab whose seat is taken shows « Tu es dans un autre onglet » with « Reprendre ici ».
+8. Disable the extension and reload the room tab: the site reconnects on its own WebSocket, no error.
+9. B opens another episode: the « … ne regarde pas la même vidéo que le salon » banner shows.
 - **Rollback to the pre-React version (0.3.0, legacy site):** production before the React deploy was commit `6b61c77` (merge of PR #3, deployed 2026-12-12 23:46 UTC; its build was checked byte-identical to `/opt/mellon/dist`). A copy of that exact install is in `/var/backups/mellon/` (`opt-mellon-0.3.0-20261214.tar.gz`, with `mellon.service-0.3.0-20261214` and `Caddyfile-20261214`). The React deploy changes neither the service file, the Caddyfile nor the protocol, so restoring `/opt/mellon` is enough:
   ```
   sudo systemctl stop mellon
@@ -140,10 +103,10 @@ In the extension, the service worker keeps **one** connection per seat (server +
 
 ## Conventions
 
-- **Language:** the whole repo is in **English** (code, comments, commit messages, PR descriptions, CLAUDE.md, DESIGN.md, README), except **text shown in the UI, which stays in French**. French UI typography: « », a space before `:` `?` `!`, the ’ apostrophe. Existing code still has French comments and identifiers; they will be translated in a dedicated commit after the web migration. Do not mix that translation into unrelated changes.
+- **Language:** the whole repo is in **English** (code, comments, commit messages, PR descriptions, CLAUDE.md, DESIGN.md, README), except **text shown in the UI, which stays in French**. French UI typography: « », a space before `:` `?` `!`, the ’ apostrophe. Existing code still has French comments and identifiers; they will be translated in a dedicated commit. Do not mix that translation into unrelated changes.
 - **Dependencies:**
   - Server: no dependency other than `ws`.
-  - Website: React, Vite, Tailwind CSS v4 and shadcn/ui (migration in progress). No other library without asking the user first.
+  - Website: React, Vite, Tailwind CSS v4 and shadcn/ui. No other library without asking the user first.
   - Extension: no dependencies.
 - **UI:** every UI change must follow DESIGN.md.
 - **Content-Security-Policy:** never add `'unsafe-inline'` or `'unsafe-eval'`. React pages get a per-request nonce (`serveApp` in `server/src/http.ts`); a library that injects `<style>` tags must use it (Radix does, via `__webpack_nonce__` in `main.tsx`) or have its CSS imported as a file (Sonner, see `vite.config.ts`).
@@ -152,6 +115,20 @@ In the extension, the service worker keeps **one** connection per seat (server +
 - **Protocol messages:** a new message means changing `shared/protocol.ts`, `server/src/validate.ts` (nothing is accepted without validation) and adding a test in `test/`, all in the same change. Incompatible change: bump `PROTOCOL_VERSION`.
 - **New source type:** `SourceKind` in `protocol.ts`, `KINDS` in `validate.ts`, a rule in `RULES` in `platforms.ts`, and tests in `test/platforms.test.ts`. See "Adding an adapter" in the README.
 - **Git:** the git identity is `Danxylaz`. PRs come through GitHub (`Danxylaz/mellon`, private). Check them before merging (typecheck, tests, extension e2e).
+
+## Decisions
+
+Taken with the user during the React migration (deployed 2026-12-14, PR #4); keep them unless the user changes them.
+
+- **Lint runs on Oxlint**, not ESLint: `@typescript-eslint/parser` needs the TypeScript JS API, which TypeScript 7 (native) no longer has. The `correctness` category runs as errors. A false positive gets a targeted `oxlint-disable-next-line` with the reason, never a rule turned off without asking the user.
+- **`@shadcn/lint`:** `no-raw-colors` uses `allow: []` with its `deny` (a `deny` alone exempts every other raw color). `CardContent` and `AlertDescription` may take `gap-*` (contract in `web/.oxlintrc.json`): they are content slots.
+- **Dialog backdrop:** `bg-background/80` instead of shadcn's `bg-black/10`, too faint on the dark theme (DESIGN.md › Elevation & Depth).
+- **Player control bar** (YouTube and hosted files): under YouTube videos so it never covers the YouTube logo or ads; over hosted files, fading after 3 s of playback. It polls the player (`Player.onEvent` belongs to the sync engine) and seeks with `userSeek()`. Sound and volume are personal: never sent to the room.
+- **Fullscreen** puts the player block (video + bar) in fullscreen. Without the Fullscreen API (iPhone), the block covers the window with CSS (`data-fullscreen="window"`); hosted files on iPhone use the system video fullscreen. YouTube gets `controls: 0` but no `fs: 0`, so the iframe keeps `allowfullscreen`.
+- **Room code:** shown as K7F-2QX, typed with or without the dash or as a full link; URLs unchanged (`/r/K7F2QX`). In the header it is the invite button (a tap copies the link); no separate « Inviter » button.
+- **Extension fonts:** Inter/Outfit only if installed on the computer, otherwise the system font; never bundled (decided 2026-12-14).
+- **Colors** from DESIGN.md are copied in three places: `web/src/styles/globals.css`, `extension/src/overlay.css`, `extension/popup/popup.css`. Keep them in step.
+- **French UI text** uses typographic punctuation (’, …, non-breaking space before : ; ? !), server messages included. Anti-flood notice: « Doucement : trop de messages d’un coup. »
 
 ## What must not break
 
