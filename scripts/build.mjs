@@ -19,7 +19,7 @@
  * (npm run typecheck) — les deux outils se complètent.
  */
 import * as esbuild from 'esbuild';
-import * as vite from 'vite';
+import * as vite from 'vite'; // dependency of the web/ workspace, hoisted to the root node_modules
 import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import path from 'node:path';

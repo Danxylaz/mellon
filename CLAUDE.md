@@ -18,6 +18,7 @@ server/src/          Node + ws: HTTP (pages, /api, /media), WebSocket /ws, in-me
   room.ts            a room's reference state, host, waiting (buffering/ad), chat
   validate.ts        validation of EVERY incoming message (KINDS = accepted source types)
 web/                 website: React + Vite + Tailwind v4 + shadcn/ui (migration from plain TS in progress)
+  package.json       npm workspace "@mellon/web": the site's dependencies (one node_modules, at the root)
   index.html         React entry; vite.config.ts, tsconfig.json (Bundler resolution, "@/" alias), components.json
   public/            legacy pages (home.html, room.html, extension.html, style.css) + favicon, copied as is
 web/src/core/        client.ts (MellonClient), sync-engine.ts (SyncEngine), player.ts (Player interface),
@@ -26,6 +27,7 @@ web/src/players/     youtube.ts, html5.ts
 web/src/ui.ts, nickname.ts   helpers; core/, players/ and these two are imported by the extension:
                      keep them framework-free and where they are
 web/src/main.tsx, app.tsx    React entry and routes
+web/src/components/logo.tsx  logo mark (PROVISIONAL, size prop); brand.tsx = mark + word + home link
 web/src/components/ui/       shadcn/ui components, adapted to DESIGN.md (variants live here)
 web/src/styles/globals.css   theme: DESIGN.md tokens as shadcn/Tailwind variables
 web/src/room.ts, home.ts     legacy pages (removed at the end of the migration)
@@ -56,6 +58,8 @@ In the extension, the service worker keeps **one** connection per seat (server +
 
 - **Server targeted by the extension:** https://mellon.grpbingo.win by default. For a local server: `MELLON_SERVER=http://localhost:3100 npm run build`. Never deploy a build made that way; `deploy.sh` rebuilds with the default.
 - **Test server next to production:** `PORT=3100 MEDIA_DIR=$PWD/media node dist/server/main.js`. Stop test servers by PID, never with `pkill -f` on a pattern that could match `mellon.service`.
+- **Site dependencies:** `npm install <pkg> -w web` (goes into `web/package.json`). Server dependencies stay in the root `package.json`.
+- **shadcn/ui components:** `cd web && npx shadcn@latest add <component>`, then adapt the new file to DESIGN.md (variants inside the component, no shadows, French accessible labels).
 - **Migrating a page to React:** add its path to `shared/app-routes.ts` **and** a route in `web/src/app.tsx`.
 - **Before every commit:** `npm run typecheck && npm test`.
 - **End-to-end tests:** not versioned. They are Playwright scripts that load the real extension in Chromium and serve fake pages under the real domains. For any extension change, check at least Netflix, Prime (with and without interception), Crunchyroll (iframe) and the generic adapter.

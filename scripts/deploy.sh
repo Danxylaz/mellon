@@ -10,7 +10,9 @@ npm run build
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 cp -r dist package.json package-lock.json "$STAGE/"
-(cd "$STAGE" && npm ci --omit=dev --no-audit --no-fund --silent)
+# Runtime dependencies of the server only (ws). web/ is an npm workspace whose packages
+# are bundled by Vite at build time: --workspaces=false leaves it out (web/ is not copied).
+(cd "$STAGE" && npm ci --omit=dev --workspaces=false --include-workspace-root --no-audit --no-fund --silent)
 
 sudo id mellon >/dev/null 2>&1 || sudo useradd --system --home /nonexistent --shell /usr/sbin/nologin mellon
 sudo install -d -o root -g root -m 755 /opt/mellon /srv/mellon

@@ -5,6 +5,7 @@
  */
 import { Link2, Pause } from 'lucide-react';
 import { toast } from 'sonner';
+import { Brand } from '@/components/brand.tsx';
 import { Logo } from '@/components/logo.tsx';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
@@ -49,13 +50,23 @@ export function DesignPage() {
   return (
     <div className="min-h-dvh">
       <header className="flex h-18 items-center border-b border-border px-page-x">
-        <Logo />
+        <Brand />
       </header>
 
       <main className="mx-auto flex max-w-260 flex-col gap-10 px-page-x py-10">
         <section className="flex flex-col gap-3">
           <h1 className="font-display text-display">Thème Mellon</h1>
           <p className="text-muted-foreground">Aperçu des tokens de DESIGN.md et des composants shadcn/ui adaptés.</p>
+        </section>
+
+        <section className="flex flex-col gap-4">
+          <h2 className="font-display text-title">Logo (provisoire)</h2>
+          <div className="flex items-end gap-6">
+            <Logo size={16} />
+            <Logo size={26} />
+            <Logo size={48} />
+            <Logo size={96} title="Mellon" />
+          </div>
         </section>
 
         <section className="flex flex-col gap-4">
