@@ -137,8 +137,10 @@ export function RoomPage() {
       {title}
       <div className="flex min-h-dvh flex-col">
         <RoomHeader />
-        <main className="grid flex-1 gap-5 px-page-x py-6 md:grid-cols-[minmax(0,1fr)_320px] md:items-start">
-          <section aria-label="Lecture" className="flex min-w-0 flex-col gap-4">
+        {/* At most 1440px wide, centered: past that the player would only grow taller than the window. */}
+        <main className="mx-auto grid w-full max-w-360 flex-1 gap-5 px-page-x py-6 md:grid-cols-[minmax(0,1fr)_320px] md:items-start">
+          {/* The column follows the player: never wider than its height cap allows, centered. */}
+          <section aria-label="Lecture" className="mx-auto flex w-full max-w-(--player-max-w) min-w-0 flex-col gap-4">
             <RoomBanner />
             <PlayerStage />
             <NowPlaying />

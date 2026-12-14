@@ -1,6 +1,6 @@
 /**
- * Room header (DESIGN.md › Layout › Room): logo, room code (copies the invite link),
- * control mode.
+ * Room header (DESIGN.md › Layout › Room): the logo alone on the left; on the right the
+ * room code (copies the invite link), then the control mode.
  */
 import { ChevronDown, Copy } from 'lucide-react';
 import { toast } from 'sonner';
@@ -81,7 +81,8 @@ function RoomCodeButton() {
 
 export function RoomHeader() {
   return (
-    <SiteHeader aside={<RoomCodeButton />}>
+    <SiteHeader>
+      <RoomCodeButton />
       {/* Below 640px the mode moves into the « Sur le canapé » card (see MembersCard). */}
       <div className="hidden sm:block">
         <ModeControl />

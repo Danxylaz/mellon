@@ -181,9 +181,12 @@ Mapping to shadcn/ui CSS variables (Tailwind v4, in `:root`, single dark theme):
 ## Layout
 
 - **Home:** header (logo on the left, "Installer l’extension" link on the right), then centered content, max width 1040px: heading, subheading, two side-by-side cards ("Créer un salon", "Rejoindre des amis") that stack on mobile, then the row of platform chips.
-- **Room:** header (logo, room code, control mode; tapping the room code copies the invite link, so there is no separate "Inviter" button), then a row that wraps on mobile:
+- **Header (every page):** the logo alone on the left, the page's actions on the right. The header content follows the same 1440px max width as the room, centered; its bottom border runs the full width.
+- **Room:** header with the logo alone on the left and, on the right, the room code then the control mode (tapping the room code copies the invite link, so there is no separate "Inviter" button). Below 640px the control mode moves into the "Sur le canapé" card: the header reads logo, then room code, with no overflow. Then a row that wraps on mobile:
   - on the left, the **player** in 16:9 with its control bar at the bottom, then the video title and the sync status pill;
   - on the right (about 320px), the **"Sur le canapé · N"** card (participant list with each person's state), then the **Chat** card, which fills the remaining height.
+  - **Room content width:** at most 1440px, centered (`max-w-360`).
+  - **The player always fits in the window:** the video + its control bar never need scrolling. The player column is at most `--player-max-w` = (100dvh − 192px) × 16/9 wide and centered, so the video height is capped and its width follows in 16:9. The 192px are the 72px header, the 2 × 24px page padding, the 69px YouTube control bar and the 2px frame border. Fullscreen ignores the cap. Checked by Playwright at 375, 1280, 1440, 1920 (×1080 and ×720) and 2560px wide.
 - **Extension:** same header ("Créer un salon" link on the right), then content max width 1040px: `display` heading and lead text, the install status, the Chrome and Firefox download cards side by side (stacked on mobile), then "Mettre à jour", "Comment ça marche" and "Vie privée" as `title` sections with numbered steps.
 - Spacing on a 4px grid. Horizontal page margins: `page-x`. Gap between columns and cards: 20px.
 - Below 768px wide, everything stacks: player, then participants, then chat.

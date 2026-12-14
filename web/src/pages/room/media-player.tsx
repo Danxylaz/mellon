@@ -182,6 +182,7 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
   return (
     <div
       ref={frameRef}
+      data-testid="player"
       data-fullscreen={fullscreen ? fullscreenMode : undefined}
       onPointerMove={wake}
       onPointerDown={wake}

@@ -78,3 +78,52 @@ test('a guest follows the host', async ({ page, browser }, testInfo) => {
 
   await guestContext.close();
 });
+
+/**
+ * DESIGN.md › Layout › Room: the player and its control bar always fit in the window, the
+ * content is at most 1440px wide and centered, and the header reads logo … code, control.
+ */
+const SIZES = [
+  { width: 375, height: 667 },
+  { width: 1280, height: 720 },
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  // Wide but short (browser with toolbars, small laptop): the height is what limits the video.
+  { width: 1920, height: 720 },
+  { width: 2560, height: 1440 },
+];
+
+test('the player fits in the window at every width', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'pc-chromium', 'Sizes are set by hand: one browser is enough');
+  await createRoom(page);
+  await chooseYouTube(page);
+  const player = page.getByTestId('player');
+  const video = page.getByTestId('fake-youtube');
+  const main = page.getByRole('main');
+  const brand = page.getByRole('banner').getByRole('link').first();
+  const roomCode = page.getByRole('button', { name: /copier le lien d’invitation/ });
+  const mode = page.getByRole('button', { name: /Qui contrôle la lecture/ });
+
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await expectNoHorizontalScroll(page);
+    const p = (await player.boundingBox())!;
+    const m = (await main.boundingBox())!;
+    const label = `${size.width}×${size.height}`;
+    // At the top of the page, the whole player (video + bar) is in view.
+    expect(p.y + p.height, label).toBeLessThanOrEqual(size.height);
+    const v = (await video.boundingBox())!;
+    expect(Math.abs(v.width / v.height - 16 / 9), `${label} 16:9`).toBeLessThan(0.01);
+    expect(m.width, label).toBeLessThanOrEqual(1440);
+    expect(Math.abs(m.x + m.width / 2 - size.width / 2), `${label} centered`).toBeLessThanOrEqual(1);
+
+    const b = (await brand.boundingBox())!;
+    const c = (await roomCode.boundingBox())!;
+    expect(c.x, `${label} code right of the logo`).toBeGreaterThan(b.x + b.width);
+    if (size.width >= 640) {
+      const d = (await mode.boundingBox())!;
+      expect(c.x + c.width, `${label} code left of the mode`).toBeLessThanOrEqual(d.x);
+      expect(d.x + d.width, `${label} mode at the right edge`).toBeGreaterThan(m.x + m.width - 28 - 2);
+    }
+  }
+});
