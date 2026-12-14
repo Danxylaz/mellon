@@ -14,9 +14,9 @@ import {
 import { expectedPosition } from '../../shared/playback.ts';
 import { TokenBucket } from './limits.ts';
 
-/** « Aragorn a choisi un épisode Netflix » quand on n'a pas (encore) le titre. */
-const PLATFORM_NOUN: Partial<Record<MediaSource['kind'], string>> = {
-  netflix: 'un contenu Netflix', prime: 'un contenu Prime Video', crunchyroll: 'un épisode Crunchyroll',
+/** « Aragorn a choisi un contenu Netflix » when there is no title (yet). Never the raw id. */
+const SOURCE_NOUN: Record<MediaSource['kind'], string> = {
+  youtube: 'une vidéo YouTube', file: 'une vidéo du serveur', netflix: 'un contenu Netflix', prime: 'un contenu Prime Video', crunchyroll: 'un épisode Crunchyroll',
   disney: 'un contenu Disney+', generic: 'une vidéo sur un autre site',
 };
 import { cleanName } from './validate.ts';
@@ -257,7 +257,7 @@ export class Room {
     // Titre manquant (lien YouTube) : on le cherche, puis on complète l'annonce.
     // Pour Netflix & co, impossible côté serveur : l'extension l'enverra (onTitle).
     const announce = (title: string | undefined) =>
-      this.system(title ? `${m.name} a choisi : ${title}` : `${m.name} a choisi${source.kind in PLATFORM_NOUN ? ` ${PLATFORM_NOUN[source.kind]}` : ` : ${source.id}`}`);
+      this.system(title ? `${m.name} a choisi : ${title}` : `${m.name} a choisi ${SOURCE_NOUN[source.kind]}`);
     if (source.title || !this.opts.resolveTitle) return announce(source.title);
     void this.opts.resolveTitle(source).catch(() => undefined).then((title) => {
       if (this.source !== source) return; // une autre vidéo a été choisie entre-temps

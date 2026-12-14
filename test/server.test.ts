@@ -228,7 +228,7 @@ describe('lecture', () => {
     host.close(); guest.close();
   });
 
-  test('source without a title: the notice names the platform, or the id', async () => {
+  test('source without a title: the notice names the kind of video, never the raw id', async () => {
     const { code, hostToken } = await createRoom();
     const host = await Client.join(code, 'Gandalf', { hostToken });
     const notice = async () => {
@@ -236,7 +236,9 @@ describe('lecture', () => {
       return m.msg.text;
     };
     host.send({ t: 'source', source: { kind: 'youtube', id: 'abcdefghijk' } });
-    assert.equal(await notice(), 'Gandalf a choisi\u00a0: abcdefghijk');
+    assert.equal(await notice(), 'Gandalf a choisi une vidéo YouTube');
+    host.send({ t: 'source', source: { kind: 'file', id: 'films/demo.mp4' } });
+    assert.equal(await notice(), 'Gandalf a choisi une vidéo du serveur');
     host.send({ t: 'source', source: { kind: 'netflix', id: '80100172', url: 'https://www.netflix.com/watch/80100172' } });
     assert.equal(await notice(), 'Gandalf a choisi un contenu Netflix');
     host.close();
