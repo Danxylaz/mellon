@@ -129,6 +129,14 @@ In the extension, the service worker keeps **one** connection per seat (server +
 - **Do not touch** the cloudflared tunnel or port 3773: they belong to another service.
 - **Releasing a new extension version:** bump `version` in `extension/manifest.json` **and** in `package.json`, then deploy. `GET /api/extension` then announces the update to installed extensions.
 - **Logs:** `journalctl -u mellon -f`, `/var/log/caddy/mellon.log`.
+- **Rollback to the pre-React version (0.3.0, legacy site):** production before the React deploy was commit `6b61c77` (merge of PR #3, deployed 2026-12-12 23:46 UTC; its build was checked byte-identical to `/opt/mellon/dist`). A copy of that exact install is in `/var/backups/mellon/` (`opt-mellon-0.3.0-20261214.tar.gz`, with `mellon.service-0.3.0-20261214` and `Caddyfile-20261214`). The React deploy changes neither the service file, the Caddyfile nor the protocol, so restoring `/opt/mellon` is enough:
+  ```
+  sudo systemctl stop mellon
+  sudo find /opt/mellon -mindepth 1 -delete
+  sudo tar -C /opt -xzf /var/backups/mellon/opt-mellon-0.3.0-20261214.tar.gz
+  sudo systemctl start mellon && curl -fsS http://127.0.0.1:3000/healthz
+  ```
+  Or rebuild it from git: `git worktree add /tmp/mellon-rollback 6b61c77`, then `./scripts/deploy.sh` from that worktree. Installed 0.4.0 extensions keep working against 0.3.0 (same protocol); `/api/extension` then announces 0.3.0, which they do not treat as an update.
 
 ## Conventions
 
