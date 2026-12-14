@@ -107,7 +107,7 @@ export function createHttpHandler(rooms: RoomManager, opts: HttpOptions) {
       // Dernière version de l'extension : l'extension et le site proposent la mise à jour.
       if (p === '/api/extension' && req.method === 'GET') {
         const info = await extensionInfo(opts.webDir);
-        if (!info) return json(res, 503, { error: 'Version de l’extension inconnue (build incomplet ?).' });
+        if (!info) return json(res, 503, { error: 'Version de l’extension inconnue (build incomplet ?).' });
         res.setHeader('Access-Control-Allow-Origin', '*'); // information publique
         return json(res, 200, info);
       }

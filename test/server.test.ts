@@ -83,7 +83,7 @@ describe('salons', () => {
     assert.equal((await fetch(`${base}/api/rooms/${code}`)).status, 200);
     assert.equal((await fetch(`${base}/api/rooms/ZZZZZZ`)).status, 404);
     const c = await Client.join('ZZZZZZ', 'Frodon');
-    assert.deepEqual(c.inbox.at(-1), { t: 'error', code: 'room_not_found', message: "Ce salon n'existe pas (ou plus)." });
+    assert.deepEqual(c.inbox.at(-1), { t: 'error', code: 'room_not_found', message: 'Ce salon n’existe pas (ou plus).' });
   });
 
   test('le premier arrivé avec le jeton est hôte, les autres non', async () => {
@@ -112,7 +112,7 @@ describe('salons', () => {
     const [r, said] = [b.nextRoom('members'), chat()];
     a.send({ t: 'rename', name: '  Aragorn  ' });
     assert.equal((await r).room.members.find((m) => m.id === a.you)!.name, 'Aragorn');
-    assert.equal((await said).msg.text, "Grands-Pas s'appelle maintenant Aragorn.");
+    assert.equal((await said).msg.text, 'Grands-Pas s’appelle maintenant Aragorn.');
 
     // Même pseudo, ou vide : rien ne se passe.
     a.send({ t: 'rename', name: 'Aragorn' });
@@ -124,7 +124,7 @@ describe('salons', () => {
     const said2 = chat();
     const again = await Client.join(code, 'Elessar', { clientId: 'tab-r' });
     assert.equal(again.you, a.you);
-    assert.equal((await said2).msg.text, "Aragorn s'appelle maintenant Elessar.");
+    assert.equal((await said2).msg.text, 'Aragorn s’appelle maintenant Elessar.');
     again.close(); b.close();
   });
 });
