@@ -17,6 +17,8 @@ const server = await startServer({
   graceMs: num(env.GRACE_MS, 15_000),
   emptyTtlMs: num(env.EMPTY_TTL_MS, 10 * 60_000),
   maxRooms: num(env.MAX_ROOMS, 500),
+  // Rooms one IP may create in a row (then one every 30 s). The e2e tests create many from localhost.
+  createBurst: num(env.CREATE_BURST, 10),
   resolveTitles: env.RESOLVE_TITLES !== '0',
 });
 

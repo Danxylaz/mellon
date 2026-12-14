@@ -13,7 +13,8 @@
     "start": "node --enable-source-maps dist/server/main.js",
     "typecheck": "tsc -p . && tsc -p web",
     "lint": "npm run lint -w web",
-    "test": "node scripts/build.mjs --test && node --enable-source-maps --test 'dist/test/*.test.js'"
+    "test": "node scripts/build.mjs --test && node --enable-source-maps --test 'dist/test/*.test.js'",
+    "test:e2e": "node scripts/build.mjs && playwright test"
   },
   "engines": {
     "node": ">=22"
