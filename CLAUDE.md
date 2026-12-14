@@ -13,20 +13,29 @@ shared/              code shared by the server, the site and the extension
   clock.ts           client ↔ server clock offset (NTP-style ping/pong)
   platforms.ts       Netflix/Prime/… URL → { kind, id } and `kind:id` contentId; primeEpisodeUrl
   version.ts         extension version comparison
+  app-routes.ts      pages served by the React app (server AND Vite dev server), CSP nonce placeholder
 server/src/          Node + ws: HTTP (pages, /api, /media), WebSocket /ws, in-memory rooms
   room.ts            a room's reference state, host, waiting (buffering/ad), chat
   validate.ts        validation of EVERY incoming message (KINDS = accepted source types)
+web/                 website: React + Vite + Tailwind v4 + shadcn/ui (migration from plain TS in progress)
+  index.html         React entry; vite.config.ts, tsconfig.json (Bundler resolution, "@/" alias), components.json
+  public/            legacy pages (home.html, room.html, extension.html, style.css) + favicon, copied as is
 web/src/core/        client.ts (MellonClient), sync-engine.ts (SyncEngine), player.ts (Player interface),
                      extension.ts (the site goes through the extension when it is installed)
 web/src/players/     youtube.ts, html5.ts
-web/src/room.ts      room page
+web/src/ui.ts, nickname.ts   helpers; core/, players/ and these two are imported by the extension:
+                     keep them framework-free and where they are
+web/src/main.tsx, app.tsx    React entry and routes
+web/src/components/ui/       shadcn/ui components, adapted to DESIGN.md (variants live here)
+web/src/styles/globals.css   theme: DESIGN.md tokens as shadcn/Tailwind variables
+web/src/room.ts, home.ts     legacy pages (removed at the end of the migration)
 extension/src/       background.ts (service worker), hub.ts (shared connection), content.ts (session
                      in the tab), overlay.ts/lobby.ts (panels in a closed shadow DOM), bridge.ts
                      (on the Mellon site), popup.ts, port-socket.ts
 extension/src/adapters/    one file per platform + base.ts (Adapter, PlatformPlayer, DOM helpers)
 extension/src/main-world/  scripts that run INSIDE the page (Netflix: seek API; Prime: titleId)
 deploy/              mellon.service (systemd), Caddyfile
-scripts/             build.mjs (esbuild), deploy.sh
+scripts/             build.mjs (Vite for the site, esbuild for the rest), deploy.sh
 test/                node:test tests (real WebSocket clients against the real server)
 ```
 
@@ -38,15 +47,16 @@ In the extension, the service worker keeps **one** connection per seat (server +
 
 | Command | Purpose |
 |---|---|
-| `npm run dev` | readable build, file watching and restart, on http://localhost:3000 |
+| `npm run dev` | Vite dev server with hot reload on http://localhost:5173 (React pages; the rest is proxied to Node on :3000, rebuilt and restarted on change). Next to production, use other ports: `PORT=3101 VITE_PORT=5174 npm run dev` |
 | `npm run build` | `dist/server`, `dist/web`, `dist/extension/{chrome,firefox}`, zips and `version.json` |
 | `npm test` | `--test` build, then `node --test dist/test/*.test.js` |
-| `npm run typecheck` | `tsc` with no emit (esbuild compiles, tsc only checks) |
+| `npm run typecheck` | `tsc` with no emit, root project then `web/` (esbuild and Vite compile, tsc only checks) |
 | `npm start` | runs `dist/server/main.js` |
 | `./scripts/deploy.sh` | `npm ci`, build, install into `/opt/mellon`, restart `mellon.service`, check `/healthz` |
 
 - **Server targeted by the extension:** https://mellon.grpbingo.win by default. For a local server: `MELLON_SERVER=http://localhost:3100 npm run build`. Never deploy a build made that way; `deploy.sh` rebuilds with the default.
-- **Test server next to production:** `PORT=3100 MEDIA_DIR=$PWD/media node dist/server/main.js`.
+- **Test server next to production:** `PORT=3100 MEDIA_DIR=$PWD/media node dist/server/main.js`. Stop test servers by PID, never with `pkill -f` on a pattern that could match `mellon.service`.
+- **Migrating a page to React:** add its path to `shared/app-routes.ts` **and** a route in `web/src/app.tsx`.
 - **Before every commit:** `npm run typecheck && npm test`.
 - **End-to-end tests:** not versioned. They are Playwright scripts that load the real extension in Chromium and serve fake pages under the real domains. For any extension change, check at least Netflix, Prime (with and without interception), Crunchyroll (iframe) and the generic adapter.
 
@@ -67,6 +77,7 @@ In the extension, the service worker keeps **one** connection per seat (server +
   - Website: React, Vite, Tailwind CSS v4 and shadcn/ui (migration in progress). No other library without asking the user first.
   - Extension: no dependencies.
 - **UI:** every UI change must follow DESIGN.md.
+- **Content-Security-Policy:** never add `'unsafe-inline'` or `'unsafe-eval'`. React pages get a per-request nonce (`serveApp` in `server/src/http.ts`); a library that injects `<style>` tags must use it (Radix does, via `__webpack_nonce__` in `main.tsx`) or have its CSS imported as a file (Sonner, see `vite.config.ts`).
 - **Strict TypeScript:** `noUncheckedIndexedAccess` and `verbatimModuleSyntax` are on. Imports carry the `.ts` extension (`import … from './x.ts'`). Use `import type` for types.
 - **Comments:** explain the *why*, especially platform behavior (e.g. "Netflix crashes if currentTime is set"). Document every platform quirk right where it is worked around.
 - **Protocol messages:** a new message means changing `shared/protocol.ts`, `server/src/validate.ts` (nothing is accepted without validation) and adding a test in `test/`, all in the same change. Incompatible change: bump `PROTOCOL_VERSION`.

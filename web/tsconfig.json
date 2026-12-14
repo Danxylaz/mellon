@@ -1,0 +1,22 @@
+{
+  // Type checking for the website (React). The root tsconfig.json covers the server,
+  // the extension and the tests. esbuild and Vite compile; tsc only checks.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    // "Bundler": Vite resolves imports, so the shadcn/ui files can use the "@/" alias
+    // and extensionless imports. Our own files keep the ".ts"/".tsx" extension.
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["src", "vite.config.ts"]
+}

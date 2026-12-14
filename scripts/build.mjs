@@ -10,11 +10,16 @@
  * dist/web/downloads/ (téléchargées depuis la page /extension du site).
  * MELLON_SERVER=https://… choisit le serveur par défaut de l'extension.
  *
+ * The React site (web/index.html) is built by Vite (web/vite.config.ts) into dist/web; in
+ * --dev mode, the Vite dev server (hot reload, http://localhost:5173) runs next to Node and
+ * forwards the API, the WebSocket and the legacy pages to it.
+ *
  * Pourquoi esbuild et pas `tsc` : esbuild retire les types et regroupe les imports en
  * un seul fichier, en quelques millisecondes. `tsc` sert uniquement à *vérifier* les types
  * (npm run typecheck) — les deux outils se complètent.
  */
 import * as esbuild from 'esbuild';
+import * as vite from 'vite';
 import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -30,6 +35,8 @@ const copyPublic = () => cpSync('web/public', 'dist/web', { recursive: true });
 copyPublic();
 
 const common = { bundle: true, sourcemap: dev ? 'inline' : 'linked', logLevel: 'info', charset: 'utf8' };
+
+const viteConfig = { configFile: 'web/vite.config.ts', logLevel: dev ? 'info' : 'warn' };
 
 const SERVER = (process.env.MELLON_SERVER ?? 'https://mellon.grpbingo.win').replace(/\/+$/, '');
 const TARGETS = ['chrome', 'firefox'];
@@ -170,6 +177,7 @@ function zipDir(dir) {
 }
 
 if (!dev) {
+  await vite.build(viteConfig);
   await Promise.all(configs.map((c) => esbuild.build(c)));
   packageExtension();
 } else {
@@ -182,8 +190,14 @@ if (!dev) {
   let timer;
   watch('dist/extension/_js', { recursive: true }, () => { clearTimeout(timer); timer = setTimeout(() => { try { packageExtension(); } catch {} }, 200); });
   // node --watch relance le serveur quand dist/server/main.js change.
+  const backendPort = process.env.PORT ?? '3000';
   spawn(process.execPath, ['--enable-source-maps', '--watch', 'dist/server/main.js'], {
     stdio: 'inherit',
-    env: { ...process.env, HOST: process.env.HOST ?? '0.0.0.0' },
+    env: { ...process.env, HOST: process.env.HOST ?? '0.0.0.0', PORT: backendPort },
   });
+  // Vite dev server: React pages with hot reload; the rest is proxied to Node.
+  process.env.BACKEND_PORT = backendPort;
+  const devServer = await vite.createServer(viteConfig);
+  await devServer.listen();
+  devServer.printUrls();
 }
