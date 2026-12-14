@@ -44,10 +44,6 @@ export async function chooseYouTube(page: Page): Promise<void> {
  *     -c:v libvpx -b:v 8k -crf 50 -g 2 -an test/e2e/media/mire-test.webm
  */
 export async function chooseServerVideo(page: Page): Promise<void> {
-  test.skip(
-    page.context().browser()?.browserType().name() === 'webkit',
-    'Playwright WebKit on this VM crashes on any <video> (no GStreamer decoder plugins installed, see CLAUDE.md)',
-  );
   await page.getByRole('button', { name: /mire-test\.webm/ }).click();
   await expect(page.getByRole('heading', { name: 'mire-test' })).toBeVisible();
   // Loaded: the control bar is there (it waits for the player to be ready).
