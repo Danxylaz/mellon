@@ -11,7 +11,7 @@
  */
 import { h } from '../../web/src/ui.ts';
 import type { Session } from './messages.ts';
-import { isolateKeyboard, placeHost, star } from './overlay.ts';
+import { ICONS, icon, isolateKeyboard, logoMark, placeHost } from './overlay.ts';
 import css from './overlay.css';
 
 export interface LobbyView {
@@ -47,12 +47,12 @@ export class Lobby {
     this.body = h('div', { class: 'lobby-body' });
     this.panel = h('aside', { class: 'panel lobby', 'aria-label': 'Mellon' },
       h('header', {},
-        h('span', { class: 'brand' }, star(), 'Mellon'),
+        h('span', { class: 'brand' }, logoMark(), 'Mellon'),
         h('span', { class: 'spacer' }),
-        h('button', { type: 'button', class: 'icon', title: 'Réduire', 'aria-label': 'Réduire le panneau', onclick: () => this.setCollapsed(true) }, '›')),
+        h('button', { type: 'button', class: 'icon', title: 'Réduire', 'aria-label': 'Réduire le panneau', onclick: () => this.setCollapsed(true) }, icon(ICONS.chevronRight))),
       this.body);
     this.tab = h('button', { type: 'button', class: 'tab', title: 'Regarder à plusieurs avec Mellon', 'aria-label': 'Ouvrir le panneau Mellon', onclick: () => this.setCollapsed(false) });
-    this.tab.append(star());
+    this.tab.append(logoMark());
     root.append(style, this.panel, this.tab);
     this.setCollapsed(collapsed, false);
     placeHost(this.host);

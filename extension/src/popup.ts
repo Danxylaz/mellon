@@ -104,7 +104,6 @@ async function render(): Promise<void> {
   h('label', {}, 'Pseudo', nameInput),
   error,
   h('button', { class: 'primary', type: 'submit' }, 'Rejoindre le salon dans cet onglet'));
-  form.style.cssText = 'display:grid;gap:10px';
 
   // Firefox n'accepte permissions.request() que directement dans le gestionnaire du
   // clic : activate() l'appelle donc AVANT tout autre « await ».

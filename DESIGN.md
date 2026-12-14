@@ -232,7 +232,7 @@ Use **shadcn/ui** components and adapt them with the tokens above instead of bui
 - **Chat message:** nickname in bold in its avatar color, followed by the text. Messages are always rendered as text, never as HTML.
 - **Player control bar:** round 44px gold play/pause button, elapsed time, progress bar (`input-border` track, `primary` fill), total duration.
 - **ScrollArea** for the message list, **Sonner** (toasts) for notifications ("Lien copié", errors).
-- **Extension overlay:** same tokens, declared as CSS variables inside its Shadow DOM.
+- **Extension overlay:** same tokens, declared as CSS variables inside its Shadow DOM. A 340px `sidebar-card` panel on the right of the video (header with logo, room code and connection dot; « Sur le canapé · N »; chat; message field), or a round 44px button with the logo when collapsed (gold unread badge). The popup uses the same tokens. Inter and Outfit when installed, otherwise the system font.
 
 ## Do's and Don'ts
 

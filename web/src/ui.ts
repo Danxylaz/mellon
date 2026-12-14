@@ -35,16 +35,6 @@ export function toast(message: string): void {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
 }
 
-/**
- * Teinte stable pour un pseudo (même pseudo → même couleur chez tout le monde).
- * On ne fixe que la teinte : la luminosité dépend du thème (voir --name-l dans le CSS).
- */
-export function hueFor(name: string): string {
-  let hash = 0;
-  for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)!) | 0;
-  return String(Math.abs(hash) % 360);
-}
-
 /** localStorage peut être indisponible (navigation privée, cookies bloqués) : on ne plante pas. */
 export const store = {
   get(key: string, session = false): string | null {

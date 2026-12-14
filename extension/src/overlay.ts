@@ -15,7 +15,7 @@
  */
 import type { ChatMessage, MemberInfo, MemberStatus, RoomSnapshot } from '../../shared/protocol.ts';
 import type { ConnectionState } from '../../web/src/core/client.ts';
-import { cleanNick, formatTime, h, hueFor, linkify } from '../../web/src/ui.ts';
+import { cleanNick, formatTime, h, linkify } from '../../web/src/ui.ts';
 import css from './overlay.css';
 
 export interface Notice {
@@ -33,35 +33,67 @@ export interface OverlayView {
   detected: string;
 }
 
-const STATUS_LABEL: Record<MemberStatus, string> = {
-  loading: 'chargement…', ready: 'prêt', buffering: 'mise en mémoire tampon…', ad: 'publicité',
-};
-
-const STAR = 'M16 1.5l2.2 9.2 8.1-4.9-4.9 8.1 9.2 2.1-9.2 2.2 4.9 8.1-8.1-4.9L16 30.5l-2.2-9.1-8.1 4.9 4.9-8.1L1.5 16l9.1-2.1-4.9-8.1 8.1 4.9z';
-
-export function star(): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', STAR);
-  path.setAttribute('fill', 'currentColor');
-  svg.append(path);
-  return svg;
+/** A member's state, as on the site's participant row (web/src/pages/room/members-card.tsx). */
+function memberState(m: MemberInfo): { text: string; tone: 'host' | 'ok' | 'muted' } {
+  if (m.isHost) return { text: 'hôte', tone: 'host' };
+  const text: Record<MemberStatus, string> = {
+    loading: 'chargement…', ready: 'prêt', buffering: 'mise en mémoire tampon…', ad: 'publicité en cours',
+  };
+  return { text: text[m.status], tone: m.status === 'ready' ? 'ok' : 'muted' };
 }
 
-/** Icône au trait (style « Feather »), pour ne pas dépendre des polices de la page. */
-export function icon(d: string): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const [k, v] of Object.entries({ fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) svg.setAttribute(k, v);
-  const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', d);
-  svg.append(path);
-  return svg;
+/**
+ * Avatar color (DESIGN.md › Avatars): the four `avatar-*` colors in order of arrival, by
+ * position in the room's member list, like avatarTone() on the site.
+ */
+const tone = (index: number) => `var(--avatar-${(index % 4) + 1})`;
+
+const NS = 'http://www.w3.org/2000/svg';
+
+function svg(viewBox: string, attrs: Record<string, string>, paths: { d: string; fill?: string }[]): SVGSVGElement {
+  const el = document.createElementNS(NS, 'svg');
+  el.setAttribute('viewBox', viewBox);
+  el.setAttribute('aria-hidden', 'true');
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  for (const p of paths) {
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', p.d);
+    if (p.fill) path.setAttribute('fill', p.fill);
+    el.append(path);
+  }
+  return el;
+}
+
+/**
+ * The logo mark (DESIGN.md › Shapes), drawn like web/src/components/logo.tsx: a thin
+ * arched door with a solid play triangle, in `currentColor`. PROVISIONAL, like the site's.
+ */
+export function logoMark(): SVGSVGElement {
+  return svg('0 0 22 26', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6' }, [
+    { d: 'M2 25V11a9 9 0 0 1 18 0v14' },
+    { d: 'M9 12.5v7l5.5-3.5z', fill: 'currentColor' },
+  ]);
+}
+
+/** Stroke icons from lucide (the site's icon set), as paths: no font, no emoji. */
+export const ICONS = {
+  arrowRight: ['M5 12h14', 'M12 5l7 7-7 7'],
+  check: ['M20 6 9 17l-5-5'],
+  x: ['M18 6 6 18', 'M6 6l12 12'],
+  chevronRight: ['M9 18l6-6-6-6'],
+  pencil: ['M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z', 'M15 5l4 4'],
+  logOut: ['M16 17l5-5-5-5', 'M21 12H9', 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'],
+} as const;
+
+export function icon(paths: readonly string[]): SVGSVGElement {
+  return svg('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, paths.map((d) => ({ d })));
+}
+
+/** An icon-only button: the label is for screen readers and the tooltip. */
+function iconButton(cls: string, label: string, paths: readonly string[], attrs: { type?: 'submit'; onclick?: () => void } = {}): HTMLButtonElement {
+  const b = h('button', { type: 'button', class: cls, title: label, 'aria-label': label, ...attrs });
+  b.append(icon(paths));
+  return b;
 }
 
 /** Dans l'élément plein écran s'il y en a un (et si on peut y ajouter un enfant), sinon dans la page. */
@@ -88,6 +120,9 @@ export class Overlay {
   private readonly conn: HTMLElement;
   private readonly notices: HTMLElement;
   private readonly members: HTMLElement;
+  private readonly peopleTitle: HTMLElement;
+  /** Last member list, for the chat's nickname colors. */
+  private roster: MemberInfo[] = [];
   private readonly detected: HTMLElement;
   private readonly messages: HTMLOListElement;
   private readonly input: HTMLInputElement;
@@ -122,7 +157,7 @@ export class Overlay {
         if (text) opts.onChat(text);
         this.input.value = '';
       },
-    }, this.input, h('button', { type: 'submit', class: 'send', title: 'Envoyer', 'aria-label': 'Envoyer' }, '➤'));
+    }, this.input, iconButton('send', 'Envoyer', ICONS.arrowRight, { type: 'submit' }));
 
     // Changer de pseudo : un formulaire à part, sous la liste (redessinée chaque seconde).
     // Pas de gestionnaire clavier possible ici (voir isolateKeyboard) : Entrée valide, ✕ annule.
@@ -136,27 +171,27 @@ export class Overlay {
         this.renameForm.hidden = true;
       },
     }, this.renameInput,
-    h('button', { type: 'submit', class: 'send', title: 'Valider', 'aria-label': 'Valider' }, '✓'),
-    h('button', { type: 'button', class: 'icon', title: 'Annuler', 'aria-label': 'Annuler', onclick: () => { this.renameForm.hidden = true; } }, '✕'));
+    iconButton('send', 'Valider', ICONS.check, { type: 'submit' }),
+    iconButton('icon', 'Annuler', ICONS.x, { onclick: () => { this.renameForm.hidden = true; } }));
 
-    const brand = h('span', { class: 'brand' }, star(), 'Mellon');
-    const leave = h('button', { type: 'button', class: 'icon', title: 'Quitter le salon', 'aria-label': 'Quitter le salon', onclick: () => {
+    const brand = h('span', { class: 'brand' }, logoMark(), 'Mellon');
+    const leave = iconButton('icon', 'Quitter le salon', ICONS.logOut, { onclick: () => {
       if (confirm('Quitter le salon Mellon dans cet onglet ?')) opts.onLeave();
     } });
-    leave.append(icon('M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M16 17l5-5-5-5M21 12H9'));
+    this.peopleTitle = h('summary', {}, 'Sur le canapé');
     this.panel = h('aside', { class: 'panel', 'aria-label': 'Mellon' },
       h('header', {},
         brand, this.code, this.conn,
         h('span', { class: 'spacer' }),
         leave,
-        h('button', { type: 'button', class: 'icon', title: 'Réduire', 'aria-label': 'Réduire le panneau', onclick: () => this.setCollapsed(true) }, '›')),
+        iconButton('icon', 'Réduire le panneau', ICONS.chevronRight, { onclick: () => this.setCollapsed(true) })),
       this.notices,
-      h('details', { class: 'people', open: true }, h('summary', {}, 'Participants'), this.members, this.renameForm, this.detected),
+      h('details', { class: 'people', open: true }, this.peopleTitle, this.members, this.renameForm, this.detected),
       this.messages,
       form);
 
     this.tab = h('button', { type: 'button', class: 'tab', title: 'Ouvrir le panneau Mellon', 'aria-label': 'Ouvrir le panneau Mellon', onclick: () => this.setCollapsed(false) });
-    this.tab.append(star(), h('span', { class: 'badge', hidden: true }));
+    this.tab.append(logoMark(), h('span', { class: 'badge', hidden: true }));
     this.tab.hidden = true;
     this.root.append(style, this.panel, this.tab);
 
@@ -218,20 +253,28 @@ export class Overlay {
 
     this.detected.textContent = v.detected;
     const room = v.room;
-    if (!room) return void this.members.replaceChildren();
-    this.members.replaceChildren(...room.members.filter((m) => m.connected).map((m) => this.member(m)));
+    if (!room) {
+      this.roster = [];
+      this.peopleTitle.textContent = 'Sur le canapé';
+      return void this.members.replaceChildren();
+    }
+    this.roster = room.members;
+    const here = room.members.filter((m) => m.connected);
+    this.peopleTitle.textContent = `Sur le canapé · ${here.length}`;
+    // The index in the full list gives the avatar color: the same as on the site.
+    this.members.replaceChildren(...room.members.flatMap((m, i) => (m.connected ? [this.member(m, i)] : [])));
   }
 
-  private member(m: MemberInfo): HTMLLIElement {
-    const av = h('span', { class: 'avatar' }, ([...m.name.trim()][0] ?? '?').toUpperCase());
-    av.style.setProperty('--hue', hueFor(m.name));
+  private member(m: MemberInfo, index: number): HTMLLIElement {
+    const av = h('span', { class: 'avatar', 'aria-hidden': 'true' }, ([...m.name.trim()][0] ?? '?').toUpperCase());
+    av.style.setProperty('--tone', tone(index));
     const me = m.id === this.you;
+    const state = memberState(m);
     return h('li', {},
       av,
       h('span', { class: 'name' }, m.name, me ? h('span', { class: 'you' }, ' (toi)') : null),
-      m.isHost ? h('span', { class: 'tag' }, 'hôte') : null,
-      me ? h('button', { type: 'button', class: 'icon small', title: 'Changer de pseudo', 'aria-label': 'Changer de pseudo', onclick: () => this.openRename(m.name) }, '✎') : null,
-      h('span', { class: `dot ${m.status}`, title: STATUS_LABEL[m.status] + (m.client === 'web' ? ' · sur le site' : '') }));
+      h('span', { class: `state ${state.tone}`, title: m.client === 'web' ? 'sur le site' : undefined }, state.text),
+      me ? iconButton('icon', 'Changer de pseudo', ICONS.pencil, { onclick: () => this.openRename(m.name) }) : null);
   }
 
   private openRename(current: string): void {
@@ -251,11 +294,12 @@ export class Overlay {
     if (msg.system) {
       this.messages.append(h('li', { class: 'msg system' }, msg.text));
     } else {
+      // Nickname in its avatar color (by id, else by name), then the text; time on hover.
+      let index = this.roster.findIndex((m) => m.id === msg.from);
+      if (index < 0) index = this.roster.findIndex((m) => m.name === msg.name);
       const name = h('span', { class: 'msg-name' }, msg.name);
-      name.style.setProperty('--hue', hueFor(msg.name));
-      this.messages.append(h('li', { class: 'msg' },
-        h('div', { class: 'msg-head' }, name, h('time', {}, formatTime(msg.at))),
-        h('p', { class: 'msg-text' }, ...linkify(msg.text))));
+      if (index >= 0) name.style.setProperty('--tone', tone(index));
+      this.messages.append(h('li', { class: 'msg', title: formatTime(msg.at) }, name, ' ', ...linkify(msg.text)));
     }
     while (this.messages.childElementCount > 200) this.messages.firstElementChild?.remove();
     if (atBottom || msg.from === this.you) this.messages.scrollTop = this.messages.scrollHeight;

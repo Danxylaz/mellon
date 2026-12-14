@@ -15,9 +15,9 @@ The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the 
 4. `@shadcn/lint` with Oxlint (`web/.oxlintrc.json`, `npm run lint`): no raw Tailwind colors (white and black included), no restyling of components outside layout classes. Zero errors.
 5. Playwright (`npm run test:e2e`, `test/e2e/`): PC Chromium, Firefox and WebKit, iPhone 15 (WebKit), Pixel 7 (Chromium). Screenshots of home, empty room and room with a YouTube video in every format, no horizontal scroll, and a host + guest sync test. Fake YouTube player in `test/e2e/fake-youtube.ts`.
 5b. `/extension` page in React (`web/src/pages/extension-page.tsx`, e2e screenshots and installed/outdated states). Legacy site removed: `.html` pages, `style.css`, `star.svg`, `home.ts`, `room.ts`, `extension-page.ts`, the `/design` preview, their esbuild entry and server routes. Every page is now React; the extension imports only `web/src/core/`, `players/`, `ui.ts` and `nickname.ts`, all kept.
+6. Extension interface on DESIGN.md (version 0.4.0): panels (`extension/src/overlay.css`, tokens as CSS variables in the shadow root) and popup (`extension/popup/popup.css`), logo mark instead of the old star (also the PNG icons), lucide stroke icons instead of glyphs, participant states and avatar colors as on the site. Screenshots in `test/e2e/extension-ui.spec.ts` (harness, made-up data, desktop browsers).
 
 **Remaining**
-6. Extension overlay: Shadow DOM CSS variables from DESIGN.md (no React). Bump the version in `extension/manifest.json` and `package.json`.
 7. Deploy with `./scripts/deploy.sh` to mellon.grpbingo.win (direct Cloudflare DNS, no proxy), then check `/healthz` and the pages.
 
 **Decisions taken**
@@ -25,7 +25,9 @@ The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the 
 - Custom player control bar for YouTube and hosted files (play/pause, progress, mute, fullscreen; Space, ←/→ ±5 s, F, M). Under YouTube videos so it never covers the YouTube logo or ads; over hosted files, fading after 3 s of playback. It polls the player: `Player.onEvent` belongs to the sync engine. Its seeks use `userSeek()`.
 - Fullscreen puts the player block (video + bar) in fullscreen. Without the Fullscreen API (iPhone), the block covers the window with CSS (`data-fullscreen="window"`); hosted files on iPhone use the system video fullscreen. YouTube gets `controls: 0` but no `fs: 0`, so the iframe keeps `allowfullscreen`.
 - `display` becomes `display-sm` below 640px (DESIGN.md).
-- The logo (`web/src/components/logo.tsx`, `web/public/favicon.svg`) is provisional.
+- The logo (`web/src/components/logo.tsx`, `web/public/favicon.svg`, `logoMark()` in `extension/src/overlay.ts`, `extension/popup/popup.html`, `extension/icons/*.png`) is provisional. When it changes, update all of them.
+- Extension fonts: Inter/Outfit only if installed on the computer, otherwise the system font. Bundling them (FontFace from bytes, immune to the platforms' CSP) would add about 100 KB to `content.js`; not done.
+- The DESIGN.md color values are copied in three places: `web/src/styles/globals.css`, `extension/src/overlay.css`, `extension/popup/popup.css`. Keep them in step.
 - French UI text uses typographic punctuation (’, …, non-breaking space before : ; ? !), server messages included.
 - Anti-flood notice: « Doucement : trop de messages d’un coup. » (no « ami »).
 - The room code in the header is the invite button: a tap copies the link (« Lien copié » toast). No separate « Inviter » button.
