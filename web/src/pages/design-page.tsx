@@ -55,7 +55,7 @@ export function DesignPage() {
 
       <main className="mx-auto flex max-w-260 flex-col gap-10 px-page-x py-10">
         <section className="flex flex-col gap-3">
-          <h1 className="font-display text-display">Thème Mellon</h1>
+          <h1 className="font-display text-display-sm sm:text-display">Thème Mellon</h1>
           <p className="text-muted-foreground">Aperçu des tokens de DESIGN.md et des composants shadcn/ui adaptés.</p>
         </section>
 
@@ -83,7 +83,7 @@ export function DesignPage() {
 
         <section className="flex flex-col gap-2">
           <h2 className="font-display text-title">Typographie</h2>
-          <p className="font-display text-display">On regarde ensemble</p>
+          <p className="font-display text-display-sm sm:text-display">On regarde ensemble</p>
           <p className="font-display text-title">Soirée court-métrages – partie 2</p>
           <p className="text-body">Texte courant en Inter 16 px.</p>
           <p className="text-body-sm text-muted-foreground">Séries, films et vidéos synchronisés entre amis.</p>

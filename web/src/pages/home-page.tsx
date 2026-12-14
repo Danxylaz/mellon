@@ -28,7 +28,7 @@ export function HomePage() {
 
       <main className="mx-auto flex max-w-260 flex-col items-center gap-10 px-page-x pt-16 pb-20">
         <section className="flex flex-col items-center gap-6 text-center">
-          <h1 className="font-display text-display text-balance">On regarde ensemble, chacun chez soi.</h1>
+          <h1 className="font-display text-display-sm text-balance sm:text-display">On regarde ensemble, chacun chez soi.</h1>
           <p className="max-w-xl text-body text-balance text-muted-foreground">
             Séries, films et vidéos synchronisés entre amis, avec un chat à côté.
           </p>

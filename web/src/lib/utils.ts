@@ -13,6 +13,6 @@ import { createCn } from 'cn/config';
  */
 export const cn = createCn({
   extend: {
-    theme: { text: ['display', 'title', 'logo', 'body', 'body-sm', 'label', 'caption', 'code'] },
+    theme: { text: ['display', 'display-sm', 'title', 'logo', 'body', 'body-sm', 'label', 'caption', 'code'] },
   },
 });

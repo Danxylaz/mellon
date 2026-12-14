@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { cn } from '../web/src/lib/utils.ts';
 
 test('cn keeps a DESIGN.md font size next to a text color', () => {
-  for (const size of ['display', 'title', 'logo', 'body', 'body-sm', 'label', 'caption', 'code']) {
+  for (const size of ['display', 'display-sm', 'title', 'logo', 'body', 'body-sm', 'label', 'caption', 'code']) {
     assert.equal(cn(`text-${size}`, 'text-foreground'), `text-${size} text-foreground`);
     assert.equal(cn('text-muted-foreground', `text-${size}`), `text-muted-foreground text-${size}`);
   }

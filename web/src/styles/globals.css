@@ -170,6 +170,10 @@
   --text-display--line-height: 1.05;
   --text-display--font-weight: 700;
   --text-display--letter-spacing: 0px;
+  /* display below 640px wide (DESIGN.md › Typography): text-display-sm sm:text-display */
+  --text-display-sm: 36px;
+  --text-display-sm--line-height: 1.1;
+  --text-display-sm--font-weight: 700;
   --text-title: 22px;
   --text-title--line-height: 1.25;
   --text-title--font-weight: 600;
