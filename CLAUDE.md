@@ -4,6 +4,49 @@ Mellon is a watch-party site (synchronized playback + chat) with an MV3 browser 
 
 **Hard rule:** Mellon never streams protected video and never circumvents DRM. On Netflix, Prime and other platforms, everyone watches with their own account; the extension only relays play, pause, position and speed. Never propose capturing, restreaming or reading the video stream.
 
+## Migration in progress (remove this section when the migration is done)
+
+The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the **`web-react`** branch (pushed to GitHub, not merged, not deployed). Production still runs the legacy site from `main`.
+
+**Done**
+1. Setup: npm workspace `web/`, Vite, Tailwind theme from DESIGN.md, shadcn components adapted to the tokens, CSP nonce, `shared/app-routes.ts`.
+2. Home page (`/`).
+3. Room page (`/r/:code`): `web/src/room/session.ts` wraps the unchanged client + sync engine for `useSyncExternalStore`; components in `web/src/pages/room/`.
+
+**Remaining**
+4. `@shadcn/lint`: rules against raw Tailwind colors and restyling outside the tokens (layout classes allowed), `npm run lint`, fix every error.
+5. Playwright: PC Chromium, Firefox, WebKit if available on this ARM VM, iPhone, Android; `toHaveScreenshot` of home and room in every format; no horizontal scroll on mobile. YouTube refuses automated browsers on datacenter IPs (error 150): replace `https://www.youtube.com/iframe_api` with a fake player through `page.route` (a working one was written during step 3; recreate it under `test/e2e/`).
+   Also before step 6: migrate `/extension` to React, then delete `web/public/style.css`, the legacy `.html` pages, `web/src/home.ts`, `room.ts`, `extension-page.ts`, the `/design` preview page, and the legacy routes in `server/src/http.ts`.
+6. Extension overlay: Shadow DOM CSS variables from DESIGN.md (no React). Bump the version in `extension/manifest.json` and `package.json`.
+7. Deploy with `./scripts/deploy.sh` to mellon.grpbingo.win (direct Cloudflare DNS, no proxy), then check `/healthz` and the pages.
+
+**Decisions taken**
+- The `cn` package is aliased to `web/src/lib/utils.ts` (Vite alias + tsconfig paths): its `createCn` knows the custom text sizes, so `text-title` is not dropped next to `text-foreground` (`test/cn.test.ts`).
+- Custom player control bar for YouTube and hosted files (play/pause, progress, mute, fullscreen; Space, ←/→ ±5 s, F, M). Under YouTube videos so it never covers the YouTube logo or ads; over hosted files, fading after 3 s of playback. It polls the player: `Player.onEvent` belongs to the sync engine. Its seeks use `userSeek()`.
+- Fullscreen puts the player block (video + bar) in fullscreen. Without the Fullscreen API (iPhone), the block covers the window with CSS (`data-fullscreen="window"`); hosted files on iPhone use the system video fullscreen. YouTube gets `controls: 0` but no `fs: 0`, so the iframe keeps `allowfullscreen`.
+- `display` becomes `display-sm` below 640px (DESIGN.md).
+- The logo (`web/src/components/logo.tsx`, `web/public/favicon.svg`) is provisional.
+- French UI text uses typographic punctuation (’, …, non-breaking space before : ; ? !), server messages included.
+- Anti-flood notice: « Doucement : trop de messages d’un coup. » (no « ami »).
+- The room code in the header is the invite button: a tap copies the link (« Lien copié » toast). No separate « Inviter » button.
+- Room code shown as K7F-2QX; typed with or without the dash, or as a full link; URLs unchanged (`/r/K7F2QX`).
+
+**Waiting on the user**
+- Extension test from their PC (procedure below).
+- Fullscreen test on their iPhone (CSS fallback for YouTube).
+- The final logo.
+
+**Extension test procedure.** The extension only talks to the server it was built for, so the React site needs a test build. Never deploy it.
+1. Claude: start the server from a separate worktree of `web-react` in production mode on port 3101 (never touch port 3000, 3773 or the existing cloudflared tunnel), open a separate trycloudflare quick tunnel to it (separate process, isolated `HOME`, note its PID), build with `MELLON_SERVER=<tunnel URL>` in that worktree only, give the user the URL. The zips are on its `/extension` page. Stop the tunnel and the server by PID afterwards.
+2. User, with two browsers (Chrome A + Firefox B, or two Chrome profiles): install the extension (Chrome: unzip, `chrome://extensions` → Developer mode → Load unpacked; Firefox: `about:debugging` → Load Temporary Add-on, then allow the site in `about:addons`).
+3. In A, create a room and paste a Netflix `…/watch/…` link: « Ouvrir sur Netflix et synchroniser » replaces « Installer l’extension Mellon ».
+4. Click it: the Netflix tab opens, the room tab stays connected, and « Sur le canapé » still shows one person, still host.
+5. B joins through the invite link and opens Netflix: play, pause and seek follow both ways; green badge on the extension icon.
+6. Rename in the room: the name changes in the extension panel, and the other way round.
+7. Two room tabs in A: still one person; a tab whose seat is taken shows « Tu es dans un autre onglet » with « Reprendre ici ».
+8. Disable the extension and reload the room tab: the site reconnects on its own WebSocket, no error.
+9. B opens another episode: the « … ne regarde pas la même vidéo que le salon » banner shows.
+
 ## Architecture
 
 ```
