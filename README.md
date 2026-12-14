@@ -1,55 +1,57 @@
 # Mellon
 
-Site de **watch party** : regarder des vidéos ensemble, avec la lecture synchronisée et un chat.
+A **watch party** site: watch videos together, with synchronized playback and a chat.
 
-- **YouTube** et **vidéos hébergées sur le serveur** : tout se passe sur le site, rien à installer. On partage un lien, c'est tout.
-- **Netflix, Prime Video, Crunchyroll, Disney+…** : le serveur ne diffuse **aucune** vidéo protégée et ne contourne aucun DRM. Chacun regarde avec son propre compte dans son navigateur, et une extension synchronise les lecteurs en relayant play/pause/position via le serveur.
+- **YouTube** and **videos hosted on the server**: everything happens on the site, nothing to install. Share a link, that's it.
+- **Netflix, Prime Video, Crunchyroll, Disney+…**: the server streams **no** protected video and circumvents no DRM. Everyone watches with their own account in their own browser, and an extension keeps the players in sync by relaying play/pause/position through the server.
 
-État d'avancement : ✅ 1. serveur et salons · ✅ 2. site + YouTube + chat · ✅ 3. déploiement HTTPS · ✅ 4. extension (Netflix, Prime Video, Crunchyroll, Disney+) · ✅ 5. adaptateur générique
+Progress: ✅ 1. server and rooms · ✅ 2. site + YouTube + chat · ✅ 3. HTTPS deployment · ✅ 4. extension (Netflix, Prime Video, Crunchyroll, Disney+) · ✅ 5. generic adapter
+
+The user interface is in French; UI labels are quoted below as they appear on screen.
 
 ---
 
-## Lancer le serveur
+## Running the server
 
-Prérequis : Node.js ≥ 22.
+Requirements: Node.js ≥ 22.
 
 ```bash
 npm install
-npm run dev        # build + surveillance des fichiers + relance auto, sur http://localhost:3000
+npm run dev        # build + file watching + auto restart, on http://localhost:3000
 ```
 
-Autres commandes :
+Other commands:
 
-| Commande | Rôle |
+| Command | Purpose |
 |---|---|
-| `npm run build` | build de production dans `dist/` |
-| `npm start` | lance `dist/server/main.js` (après un build) |
-| `npm test` | tests du serveur (vrais clients WebSocket contre le vrai serveur) |
-| `npm run typecheck` | vérification des types TypeScript |
+| `npm run build` | production build into `dist/` |
+| `npm start` | runs `dist/server/main.js` (after a build) |
+| `npm test` | server tests (real WebSocket clients against the real server) |
+| `npm run typecheck` | TypeScript type checking |
 
-**Tester à plusieurs sans déploiement** : ouvre le salon dans deux navigateurs différents (ou une fenêtre normale + une privée). Sans l'extension, deux onglets du même navigateur fonctionnent aussi : chaque onglet est un participant distinct. Avec l'extension, les onglets d'un même navigateur partagent la même place dans le salon (voir « Une connexion partagée »).
+**Testing with several people without deploying**: open the room in two different browsers (or a normal window + a private one). Without the extension, two tabs of the same browser also work: each tab is a separate participant. With the extension, tabs of the same browser share the same seat in the room (see "A shared connection").
 
-**Depuis ton PC, sur le serveur distant** : `ssh -L 3000:localhost:3000 ubuntu@<ip>` puis ouvre http://localhost:3000.
+**From your PC, on the remote server**: `ssh -L 3000:localhost:3000 ubuntu@<ip>` then open http://localhost:3000.
 
-### Configuration (variables d'environnement)
+### Configuration (environment variables)
 
-| Variable | Défaut | Rôle |
+| Variable | Default | Purpose |
 |---|---|---|
-| `PORT` | `3000` | port HTTP |
-| `HOST` | `127.0.0.1` | interface d'écoute (`127.0.0.1` = seul Caddy, sur la même machine, peut joindre Node) |
-| `MEDIA_DIR` | `media` | dossier des vidéos hébergées |
-| `WEB_DIR` | `dist/web` | fichiers du site |
-| `TRUST_PROXY` | `0` | `1` derrière Caddy : utilise `X-Forwarded-For` pour l'IP du client |
-| `WAIT_TIMEOUT_MS` | `30000` | attente max de quelqu'un qui bufferise avant de repartir sans lui |
-| `GRACE_MS` | `15000` | délai avant de considérer qu'un participant déconnecté est parti |
-| `EMPTY_TTL_MS` | `600000` | un salon vide disparaît après ce délai |
-| `RESOLVE_TITLES` | `1` | `0` pour ne pas demander les titres YouTube (oEmbed) |
+| `PORT` | `3000` | HTTP port |
+| `HOST` | `127.0.0.1` | listening interface (`127.0.0.1` = only Caddy, on the same machine, can reach Node) |
+| `MEDIA_DIR` | `media` | hosted videos folder |
+| `WEB_DIR` | `dist/web` | site files |
+| `TRUST_PROXY` | `0` | `1` behind Caddy: use `X-Forwarded-For` for the client IP |
+| `WAIT_TIMEOUT_MS` | `30000` | max wait for someone who is buffering before moving on without them |
+| `GRACE_MS` | `15000` | delay before a disconnected participant is considered gone |
+| `EMPTY_TTL_MS` | `600000` | an empty room disappears after this delay |
+| `RESOLVE_TITLES` | `1` | `0` to skip fetching YouTube titles (oEmbed) |
 
-### Vidéos hébergées
+### Hosted videos
 
-Dépose des fichiers `.mp4` (H.264/AAC) ou `.webm` dans `media/` (sous-dossiers acceptés). Ils apparaissent dans « Choisir une vidéo ». Ils ne sont accessibles qu'avec un code de salon valide. **N'y mets que des vidéos que tu as le droit de diffuser.**
+Drop `.mp4` (H.264/AAC) or `.webm` files into `media/` (subfolders allowed). They show up in « Choisir une vidéo ». They can only be accessed with a valid room code. **Only put videos there that you have the right to share.**
 
-Astuce : pour qu'une vidéo démarre vite, déplace son index au début du fichier :
+Tip: to make a video start quickly, move its index to the beginning of the file:
 `ffmpeg -i film.mp4 -c copy -movflags +faststart film-web.mp4`
 
 ---
@@ -57,127 +59,133 @@ Astuce : pour qu'une vidéo démarre vite, déplace son index au début du fichi
 ## Architecture
 
 ```
-shared/            protocole commun (types des messages), horloge, calcul de position
-server/src/        serveur Node : HTTP (pages, API, vidéos) + WebSocket (/ws) + salons
-web/public/        HTML/CSS statiques
-web/src/core/      client WebSocket + moteur de synchronisation (réutilisés par l'extension)
-web/src/players/   lecteurs : YouTube (API IFrame) et <video>
-extension/         extension MV3 (Chrome/Edge + Firefox) : voir plus bas
-shared/platforms.ts  liens Netflix/Prime/… → identifiant de contenu (site ET extension)
+shared/            common protocol (message types), clock, position computation
+server/src/        Node server: HTTP (pages, API, videos) + WebSocket (/ws) + rooms
+web/public/        static HTML/CSS
+web/src/core/      WebSocket client + sync engine (reused by the extension)
+web/src/players/   players: YouTube (IFrame API) and <video>
+extension/         MV3 extension (Chrome/Edge + Firefox): see below
+shared/platforms.ts  Netflix/Prime/… links → content identifier (site AND extension)
 test/              tests
-scripts/build.mjs  build esbuild
+scripts/build.mjs  esbuild build
 ```
 
-### Le protocole (`shared/protocol.ts`)
+### The protocol (`shared/protocol.ts`)
 
-Messages JSON avec un champ `t`. Le client se présente (`hello`), puis envoie des commandes (`control`), son état (`status` : `loading` / `ready` / `buffering` / `ad`) et des messages de chat. Le serveur répond avec un instantané complet du salon (`room`) à chaque changement — simple et sans risque de désynchronisation de l'état.
+JSON messages with a `t` field. The client introduces itself (`hello`), then sends commands (`control`), its state (`status`: `loading` / `ready` / `buffering` / `ad`) and chat messages. The server replies with a full snapshot of the room (`room`) on every change — simple, and no risk of the state drifting apart.
 
-### La synchronisation, en bref
+### Synchronization, in short
 
-1. **Horloge commune** — chaque client estime l'écart entre son horloge et celle du serveur (ping/pong, façon NTP, médiane des meilleures mesures).
-2. **État de référence** — le serveur garde `{ playing, position, rate, updatedAt, seq }`. Position attendue à l'instant *t* : `position + (t − updatedAt) × rate`. Les commandes sont datées par le client (`at`), donc la latence réseau est compensée des deux côtés.
-3. **Dérive** — toutes les 500 ms, chaque client compare sa position à la position attendue et se recale si l'écart dépasse 1 s.
-4. **Attente** — si quelqu'un bufferise (> 1 s) ou a une pub, le serveur met tout le monde en pause, puis relance quand tout le monde est prêt (30 s max, ou plus tôt si l'hôte le décide).
-5. **Pas de boucles** — un événement du lecteur n'est envoyé au serveur *que s'il contredit l'état partagé*. Appliquer « play » reçu du serveur fait émettre « play » au lecteur, mais l'état dit déjà « en lecture » : rien n'est renvoyé.
-6. **Sauts détectés par le moteur** — si la position bouge bien plus que le temps écoulé, c'est que l'utilisateur a sauté : on le traite comme une action plutôt que de « corriger ». Utile pour les lecteurs sans événement `seeked` fiable (YouTube, et plus tard certains sites).
+1. **Shared clock** — each client estimates the offset between its clock and the server's (NTP-style ping/pong, median of the best samples).
+2. **Reference state** — the server keeps `{ playing, position, rate, updatedAt, seq }`. Expected position at time *t*: `position + (t − updatedAt) × rate`. Commands are timestamped by the client (`at`), so network latency is compensated on both ends.
+3. **Drift** — every 500 ms, each client compares its position with the expected position and resyncs if the gap exceeds 1 s.
+4. **Waiting** — if someone is buffering (> 1 s) or has an ad, the server pauses everyone, then resumes when everyone is ready (30 s max, or earlier if the host decides).
+5. **No loops** — a player event is sent to the server *only if it contradicts the shared state*. Applying a "play" received from the server makes the player emit "play", but the state already says "playing": nothing is sent back.
+6. **Seeks detected by the engine** — if the position moves much more than the elapsed time, the user seeked: it is treated as an action rather than "corrected". Useful for players without a reliable `seeked` event (YouTube, and some sites).
 
-### Lecture automatique
+### Autoplay
 
-Les navigateurs bloquent la lecture avec le son tant que l'utilisateur n'a pas interagi avec la page. Le pseudo n'est demandé qu'à la première visite (il est ensuite retenu par le navigateur, et se change avec le bouton ✎ à côté de son nom) : ce premier clic compte comme interaction. Si la lecture est bloquée, un bouton « Rejoindre la lecture » apparaît. Un participant bloqué ne met pas les autres en pause.
+Browsers block playback with sound until the user has interacted with the page. The nickname is only asked on the first visit (the browser remembers it afterwards, and it can be changed with the ✎ button next to your name): that first click counts as an interaction. If playback is blocked, a « Rejoindre la lecture » button appears. A blocked participant doesn't pause the others.
 
 ---
 
-## Déploiement (https://mellon.grpbingo.win)
+## Deployment (https://mellon.grpbingo.win)
 
 ```
-navigateur ──https/wss──▶ Caddy :443 ──http/ws──▶ Node 127.0.0.1:3000 (service mellon)
+browser ──https/wss──▶ Caddy :443 ──http/ws──▶ Node 127.0.0.1:3000 (mellon service)
 ```
 
-- **Caddy** (dépôt officiel + module `caddy-dns/cloudflare`) termine le TLS et relaie tout, WebSocket compris, vers Node. Config : [`deploy/Caddyfile`](deploy/Caddyfile) → `/etc/caddy/Caddyfile`.
-- **Certificat par défi DNS-01** : Caddy prouve qu'il contrôle le domaine en créant un enregistrement TXT via l'API Cloudflare. Aucune dépendance au port 80, et le renouvellement est automatique.
-- **Jeton Cloudflare** : `/etc/caddy/secrets/cloudflare.env` (`CF_API_TOKEN=…`, `root:caddy`, `0640`), injecté par la surcharge systemd `/etc/systemd/system/caddy.service.d/cloudflare.conf`. Il n'est jamais dans le dépôt ni dans le Caddyfile. Permissions nécessaires : *Zone → DNS → Edit* sur la zone.
-- **Binaire Caddy personnalisé** : installé selon la méthode recommandée (`dpkg-divert` + `update-alternatives`), donc `apt upgrade` ne l'écrase pas. Après une mise à jour du paquet, relancer `sudo caddy upgrade` pour reconstruire le binaire avec le module.
-- **Service `mellon`** : [`deploy/mellon.service`](deploy/mellon.service), utilisateur système dédié, code en lecture seule dans `/opt/mellon`, vidéos dans `/srv/mellon/media`, durcissement systemd, `TRUST_PROXY=1`.
-- **Mettre à jour le site** : `./scripts/deploy.sh` (build, installation, redémarrage). Logs : `journalctl -u mellon -f` et `/var/log/caddy/mellon.log`.
-- **Pare-feu de la VM** : règles iptables ACCEPT pour tcp/80, tcp/443 et udp/443 (HTTP/3), insérées *avant* le `REJECT` par défaut d'Oracle et rendues persistantes avec `sudo netfilter-persistent save`.
-- **Pare-feu Oracle** (console : *Networking → Virtual Cloud Networks → ton VCN → Subnet → Security List → Add Ingress Rules*) : source `0.0.0.0/0`, TCP, ports `80` et `443`, plus UDP `443` en option. Deux pare-feux se suivent (Oracle puis iptables) : les deux doivent laisser passer.
+- **Caddy** (official repository + `caddy-dns/cloudflare` module) terminates TLS and proxies everything, WebSocket included, to Node. Config: [`deploy/Caddyfile`](deploy/Caddyfile) → `/etc/caddy/Caddyfile`.
+- **Certificate via the DNS-01 challenge**: Caddy proves it controls the domain by creating a TXT record through the Cloudflare API. No dependency on port 80, and renewal is automatic.
+- **Cloudflare token**: `/etc/caddy/secrets/cloudflare.env` (`CF_API_TOKEN=…`, `root:caddy`, `0640`), injected by the systemd drop-in `/etc/systemd/system/caddy.service.d/cloudflare.conf`. It is never in the repo or in the Caddyfile. Required permission: *Zone → DNS → Edit* on the zone.
+- **Custom Caddy binary**: installed the recommended way (`dpkg-divert` + `update-alternatives`), so `apt upgrade` doesn't overwrite it. After a package update, run `sudo caddy upgrade` to rebuild the binary with the module.
+- **`mellon` service**: [`deploy/mellon.service`](deploy/mellon.service), dedicated system user, read-only code in `/opt/mellon`, videos in `/srv/mellon/media`, systemd hardening, `TRUST_PROXY=1`.
+- **Updating the site**: `./scripts/deploy.sh` (build, install, restart). Logs: `journalctl -u mellon -f` and `/var/log/caddy/mellon.log`.
+- **VM firewall**: iptables ACCEPT rules for tcp/80, tcp/443 and udp/443 (HTTP/3), inserted *before* Oracle's default `REJECT` and made persistent with `sudo netfilter-persistent save`.
+- **Oracle firewall** (console: *Networking → Virtual Cloud Networks → your VCN → Subnet → Security List → Add Ingress Rules*): source `0.0.0.0/0`, TCP, ports `80` and `443`, plus UDP `443` optionally. Two firewalls in a row (Oracle then iptables): both must let traffic through.
 
-## Extension (Netflix, Prime Video, Crunchyroll, Disney+, autres sites)
+## Extension (Netflix, Prime Video, Crunchyroll, Disney+, other sites)
 
-Mellon ne diffuse aucune vidéo protégée et ne touche à aucun DRM : **chacun regarde sur la plateforme, avec son propre compte**, et l'extension se contente de synchroniser lecture, pause, position et vitesse, comme le ferait une télécommande partagée.
+Mellon streams no protected video and touches no DRM: **everyone watches on the platform, with their own account**, and the extension only syncs playback, pause, position and speed, like a shared remote control.
 
-### Installer en mode développeur
+### Installing in developer mode
 
 ```bash
-npm run build          # produit dist/extension/chrome, dist/extension/firefox et les zips
+npm run build          # produces dist/extension/chrome, dist/extension/firefox and the zips
 ```
 
-- **Chrome / Edge / Brave** : `chrome://extensions` → *Mode développeur* → *Charger l'extension non empaquetée* → choisir `dist/extension/chrome`. Après une modification : `npm run build`, puis le bouton ↻ de l'extension, puis recharger l'onglet de la plateforme.
-- **Firefox (≥ 128)** : `about:debugging#/runtime/this-firefox` → *Charger un module complémentaire temporaire* → choisir `dist/extension/firefox/manifest.json` (ou le zip). Puis `about:addons` → Mellon → *Permissions* : autoriser les sites. Le module disparaît au redémarrage ; pour l'installer durablement, le faire signer gratuitement en « non listé » sur addons.mozilla.org (`npx web-ext sign --channel=unlisted`, avec une clé d'API AMO).
-- Les zips sont aussi servis par le site : page **/extension** (`dist/web/downloads/`).
-- **Mises à jour** : installée hors des boutiques, l'extension ne se met pas à jour toute seule. Le build écrit la version du manifeste dans `dist/web/downloads/version.json`, que le serveur annonce sur `GET /api/extension` (`{ version, page, downloads }`, relu à chaque appel : un nouveau build suffit). L'extension compare avec la sienne (service worker, cache 30 min) et affiche « Mise à jour disponible » dans le popup et le panneau ; le site fait de même sur `/extension` et dans le salon. Pour qu'une mise à jour soit proposée, il suffit d'augmenter `version` dans `extension/manifest.json` (et `package.json`) avant de déployer.
-- `MELLON_SERVER=http://localhost:3000 npm run build` : extension qui vise un serveur local (le pont du site est alors injecté sur `http://localhost/*`).
+- **Chrome / Edge / Brave**: `chrome://extensions` → *Developer mode* → *Load unpacked* → pick `dist/extension/chrome`. After a change: `npm run build`, then the extension's ↻ button, then reload the platform tab.
+- **Firefox (≥ 128)**: `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on* → pick `dist/extension/firefox/manifest.json` (or the zip). Then `about:addons` → Mellon → *Permissions*: allow the sites. The add-on disappears on restart; to install it permanently, have it signed for free as "unlisted" on addons.mozilla.org (`npx web-ext sign --channel=unlisted`, with an AMO API key).
+- The zips are also served by the site: **/extension** page (`dist/web/downloads/`).
+- **Updates**: installed outside the stores, the extension doesn't update itself. The build writes the manifest version to `dist/web/downloads/version.json`, which the server announces on `GET /api/extension` (`{ version, page, downloads }`, re-read on every call: a new build is enough). The extension compares it with its own (service worker, 30 min cache) and shows « Mise à jour disponible » in the popup and the panel; the site does the same on `/extension` and in the room. To offer an update, just bump `version` in `extension/manifest.json` (and `package.json`) before deploying.
+- `MELLON_SERVER=http://localhost:3000 npm run build`: an extension that targets a local server (the site bridge is then injected on `http://localhost/*`).
 
-### Utilisation
+### Usage
 
-1. Sur le site, l'hôte colle le lien de l'épisode (`https://www.netflix.com/watch/…`) dans « Que regarde-t-on ? ».
-2. Chacun clique **« Ouvrir sur Netflix et synchroniser »** : l'extension ouvre l'onglet, déjà relié au salon. L'onglet du site reste connecté lui aussi : c'est **la même personne** dans le salon (même place, même rôle d'hôte), avec une seule connexion partagée.
-3. Le panneau Mellon (participants, attente, chat) s'affiche par-dessus la vidéo. Il se replie (›) et suit le plein écran.
-4. Quand l'hôte passe à l'épisode suivant, la source du salon change, et l'extension **emmène les autres sur le bon épisode** (une fois par épisode ; sur Prime Video, où l'URL ne donne que la série, chacun choisit l'épisode dans la liste).
+1. On the site, the host pastes the episode link (`https://www.netflix.com/watch/…`) into « Que regarde-t-on ? ».
+2. Everyone clicks **« Ouvrir sur Netflix et synchroniser »**: the extension opens the tab, already linked to the room. The site tab stays connected too: it is **the same person** in the room (same seat, same host role), with a single shared connection.
+3. The Mellon panel (participants, waiting, chat) shows on top of the video. It collapses (›) and follows fullscreen.
+4. When the host moves to the next episode, the room's source changes, and the extension **takes the others to the right episode** (once per episode; on Prime Video, see below).
 
-Sans passer par le site : sur Netflix, Prime Video, Crunchyroll ou Disney+, dès qu'une vidéo s'affiche, le panneau Mellon propose **« Créer un salon »** avec cette vidéo (ou d'en rejoindre un par son code), puis de copier le lien d'invitation. Si l'on est déjà connecté à un salon dans ce navigateur (sur le site ou dans un autre onglet), l'onglet le **rejoint tout seul**. L'icône Mellon (popup) permet aussi de relier un onglet. Sur un site sans adaptateur dédié, le popup demande l'accès **à ce site seulement**, puis injecte l'adaptateur générique.
+Without going through the site: on Netflix, Prime Video, Crunchyroll or Disney+, as soon as a video shows up, the Mellon panel offers **« Créer un salon »** with that video (or to join one with its code), then to copy the invite link. If you're already connected to a room in this browser (on the site or in another tab), the tab **joins it on its own**. The Mellon icon (popup) can also link a tab. On a site without a dedicated adapter, the popup asks for access **to that site only**, then injects the generic adapter.
 
-La **pastille verte** sur l'icône de l'extension indique qu'on est connecté à un salon.
+The **green badge** on the extension icon means you're connected to a room.
 
-### Architecture de l'extension
+### Extension architecture
 
 ```
 extension/
-  manifest.json            manifeste MV3 commun (le build en dérive la version Firefox)
-  src/background.ts        service worker : liaison onglet ↔ salon, connexions partagées, arbitrage des cadres
-  src/hub.ts               une connexion au serveur partagée par tous les onglets d'une même place
-  src/content.ts           dans la page : adaptateur + MellonClient + SyncEngine + panneau
-  src/port-socket.ts       « WebSocket » qui passe par le service worker
-  src/overlay.ts/.css      panneau du salon (shadow DOM fermé)
-  src/lobby.ts             panneau d'un onglet sans salon : créer / rejoindre
-  src/bridge.ts            sur le site Mellon : signale l'extension, relaie « ouvrir sur Netflix » et la connexion du site
-  src/popup.ts + popup/    popup de l'icône
-  src/main-world/netflix.ts  script exécuté DANS la page Netflix (accès à son API interne)
-  src/adapters/            un fichier par site
+  manifest.json            shared MV3 manifest (the build derives the Firefox version from it)
+  src/background.ts        service worker: tab ↔ room binding, shared connections, frame arbitration
+  src/hub.ts               one server connection shared by every tab in the same seat
+  src/content.ts           in the page: adapter + MellonClient + SyncEngine + panel
+  src/port-socket.ts       a "WebSocket" that goes through the service worker
+  src/overlay.ts/.css      room panel (closed shadow DOM)
+  src/lobby.ts             panel for a tab without a room: create / join
+  src/bridge.ts            on the Mellon site: announces the extension, relays "open on Netflix" and the site's connection
+  src/popup.ts + popup/    icon popup
+  src/main-world/netflix.ts  script that runs INSIDE the Netflix page (access to its internal API)
+  src/main-world/prime.ts    script that runs INSIDE the Prime Video page (episode being played)
+  src/adapters/            one file per site
 ```
 
-Points clés, et pourquoi :
+Key points, and why:
 
-- **Le même moteur que le site.** `content.ts` réutilise `MellonClient` et `SyncEngine` sans modification : l'extension n'a qu'à fournir un `Player`. Toute l'anti-boucle (règle de contradiction, fenêtres de suppression, détection des sauts) est donc commune et testée une fois.
-- **WebSocket tenu par le service worker.** La page Netflix impose sa CSP, qui peut interdire de se connecter à un autre domaine ; le service worker n'y est pas soumis. `PortSocket` imite un WebSocket au-dessus d'un `runtime.Port`. Si Chrome arrête le service worker, le port se ferme, et le client se reconnecte comme après une coupure réseau (même `clientId`, donc même membre).
-- **Une connexion partagée.** Le service worker garde **une** connexion par place (serveur + salon + `clientId`), et chaque onglet qui l'occupe y branche un socket virtuel : les onglets des plateformes via `PortSocket`, la page du salon via `bridge.ts` (`web/src/core/extension.ts` ; sans l'extension, le site se connecte seul). Connecté sur le site = connecté dans l'extension, et la page du salon retrouve la place d'un onglet Netflix déjà relié (même pseudo, pas de nouvelle demande). `hub.ts` arbitre ce que plusieurs onglets disent au nom d'un seul membre : un seul `hello` (les suivants reçoivent un `welcome` reconstitué), chaque `pong` revient à l'onglet qui a pingé (horloges justes), le statut envoyé est celui de l'onglet qui a un lecteur, et les `notice` vont à l'onglet qui a agi. Le pseudo choisi sur le site fait foi. Quand plus aucun onglet n'est branché, la connexion se ferme après 5 s (le temps de recharger une page).
-- **Un seul cadre par onglet.** Sur Crunchyroll, la vidéo est dans une iframe d'un autre domaine (`all_frames: true`). Le cadre qui trouve la vidéo demande la session (`claim`) au service worker, qui n'en accorde qu'une par onglet. L'iframe ne voit pas l'URL de la page (l'épisode) : le service worker la lui transmet (`tabs.onUpdated`).
-- **Netflix** plante si l'on modifie `video.currentTime`. `main-world/netflix.ts` est déclaré avec `"world": "MAIN"` : il tourne dans le contexte JavaScript de la page, où vit `window.netflix`, et appelle `videoPlayer.seek(ms)`. Le script de contenu lui parle par `CustomEvent` (détail en JSON, seul format qui passe proprement d'un monde à l'autre, y compris sous Firefox).
-- **Changement d'épisode (applis « SPA »).** L'URL change sans rechargement et la balise `<video>` est remplacée : `content.ts` vérifie chaque seconde l'URL et la vidéo, et rebranche le lecteur. Le lecteur n'est branché sur le moteur **que si l'on regarde le contenu du salon** (même `kind:id`) ; sinon on se déclare « chargement » avec son `contentId`, ce qui affiche l'avertissement chez tout le monde.
-- **Prime Video : l'épisode n'est pas dans l'URL.** Le lecteur s'ouvre par-dessus la page de la saison (`/detail/<saison>`), quel que soit l'épisode. Un petit script dans la page (`main-world/prime.ts`) relève l'identifiant que le lecteur demande au serveur pour lancer l'épisode (`titleId` de `GetVodPlaybackResources`, bandes-annonces ignorées) : le contenu devient `prime:<id de l'épisode>`, indépendant de la langue et de la page d'où on l'a lancé. Une requête pour l'épisode suivant faite avant la fin n'est prise en compte que quand la vidéo change vraiment. Si rien n'est relevé, plan B : l'épisode affiché par le lecteur (« Saison 1, ép. 11 »), soit `prime:<page>:s1e11`. Si le salon n'a choisi que la série (lien collé sur le site), le premier épisode lancé par l'hôte depuis cette page précise la source. Un invité sur un autre épisode voit « Tu n'es pas sur le même épisode » avec un bouton **Aller à l'épisode** (lien `…/detail/<id>/?autoplay=1` sur sa propre version de Prime) ; s'il regardait l'épisode précédent avec le salon, il y est envoyé automatiquement au bout de 6 s, sauf si son lecteur y est passé tout seul.
-- **Le contenu doit être stable 2 s** avant qu'on réagisse à un changement (pendant un changement d'épisode, un lecteur peut afficher brièvement l'ancien titre).
-- **Qui peut changer d'épisode ?** Une navigation *pendant* la session, par quelqu'un qui a le contrôle, devient la nouvelle source. Arriver dans le salon sur un autre épisode ne change rien (sinon un invité écraserait le choix de l'hôte en entrant).
-- **Titres.** Le serveur ne peut pas connaître le titre d'un épisode Netflix ; l'extension, qui voit le lecteur, l'envoie (`{ t: 'title' }`), accepté seulement d'un membre qui regarde ce contenu et seulement si le titre manque.
-- **Un seul pseudo partout.** Le site (`localStorage`) et l'extension (`storage.local`) ont chacun leur stockage, sans accès à celui de l'autre. Chaque exemplaire est daté et le plus récent gagne : le pont (`bridge.ts`), présent sur les pages du site, échange le pseudo avec la page par `postMessage`, et les onglets du site se suivent par l'événement `storage`. Le changer sur le site (✎ à côté de son nom), dans le popup ou dans le panneau (✎) renomme partout, y compris dans les salons ouverts (message `{ t: 'rename' }`, annoncé dans le chat). Voir `web/src/nickname.ts`.
-- **Publicités.** Chaque adaptateur fournit `isAd()` (indicateur « Publicité » visible, ou autre vidéo qui joue pendant que la principale est arrêtée). Pendant une pub, le membre est en statut `ad` : le salon l'attend, comme pour un chargement.
-- **Clavier.** Netflix réagit à Espace, F, flèches… Les événements clavier qui viennent du panneau sont arrêtés dès la capture sur `window` : la page ne les voit pas, mais le texte s'écrit quand même (on n'annule pas l'action par défaut).
-- **Permissions.** Uniquement les domaines des plateformes + le site Mellon. Les autres sites : `activeTab` et permission optionnelle demandée site par site. `storage.session` garde la liaison onglet ↔ salon (effacée à la fermeture du navigateur).
+- **The same engine as the site.** `content.ts` reuses `MellonClient` and `SyncEngine` unchanged: the extension only has to provide a `Player`. All the anti-loop logic (contradiction rule, suppression windows, seek detection) is therefore shared and tested once.
+- **WebSocket held by the service worker.** The Netflix page enforces its CSP, which may forbid connecting to another domain; the service worker isn't subject to it. `PortSocket` mimics a WebSocket on top of a `runtime.Port`. If Chrome stops the service worker, the port closes, and the client reconnects as after a network drop (same `clientId`, so same member).
+- **A shared connection.** The service worker keeps **one** connection per seat (server + room + `clientId`), and each tab occupying it plugs in a virtual socket: platform tabs through `PortSocket`, the room page through `bridge.ts` (`web/src/core/extension.ts`; without the extension, the site connects on its own). Connected on the site = connected in the extension, and the room page picks up the seat of an already-linked Netflix tab (same nickname, no new prompt). `hub.ts` arbitrates what several tabs say on behalf of a single member: only one `hello` (later tabs get a rebuilt `welcome`), each `pong` goes back to the tab that pinged (accurate clocks), the status sent is the one from the tab that has a player, and `notice`s go to the tab that acted. The nickname chosen on the site wins. When no tab is plugged in anymore, the connection closes after 5 s (enough time to reload a page).
+- **One frame per tab.** On Crunchyroll, the video is in an iframe from another domain (`all_frames: true`). The frame that finds the video asks the service worker for the session (`claim`), which grants only one per tab. The iframe can't see the page URL (the episode): the service worker passes it along (`tabs.onUpdated`).
+- **Netflix** crashes if `video.currentTime` is modified. `main-world/netflix.ts` is declared with `"world": "MAIN"`: it runs in the page's JavaScript context, where `window.netflix` lives, and calls `videoPlayer.seek(ms)`. The content script talks to it through `CustomEvent` (JSON detail, the only format that crosses cleanly from one world to the other, including on Firefox).
+- **Episode changes (SPAs).** The URL changes without a reload and the `<video>` element is replaced: `content.ts` checks the URL and the video every second, and reattaches the player. The player is attached to the engine **only if you're watching the room's content** (same `kind:id`); otherwise you report "loading" with your `contentId`, which shows the warning to everyone.
+- **Prime Video: the episode is not in the URL.** The player opens on top of the season page (`/detail/<season>`), whatever the episode. In order:
+  1. A small script in the page (`main-world/prime.ts`) picks up the identifier the player requests from the server to start the episode (`titleId` of `GetVodPlaybackResources`, trailers ignored): the content becomes `prime:<episode id>`, independent of the language and of the page it was started from. A request for the next episode made before the end only counts once the video actually changes.
+  2. If nothing is picked up, the episode shown by the player (« Saison 1, ép. 11 ») is looked up in the season page's episode list, which stays loaded under the player: each item carries the episode's `amzn1.dv.gti.…` identifier, the same one the player requests. The match is checked with the episode title, or the page's season number.
+  3. Last resort: `prime:<page>:s1e11`.
+
+  If the room only chose the series (link pasted on the site), the first episode the host starts from that page makes the source precise. A guest on another episode sees « Tu n’es pas sur le même épisode » with an **« Aller à l’épisode »** button (link `…/detail/<id>/?autoplay=1` on their own version of Prime); if they were watching the previous episode with the room, they're sent there automatically after 6 s, unless their player moved there on its own.
+- **Content must be stable for 2 s** before reacting to a change (during an episode change, a player may briefly show the old title).
+- **Who can change the episode?** A navigation *during* the session, by someone in control, becomes the new source. Arriving in the room on another episode changes nothing (otherwise a guest would overwrite the host's choice when joining).
+- **Titles.** The server can't know a Netflix episode's title; the extension, which sees the player, sends it (`{ t: 'title' }`), accepted only from a member watching that content and only if the title is missing.
+- **One nickname everywhere.** The site (`localStorage`) and the extension (`storage.local`) each have their own storage, with no access to the other's. Each copy is timestamped and the most recent wins: the bridge (`bridge.ts`), present on the site's pages, exchanges the nickname with the page through `postMessage`, and the site's tabs follow each other through the `storage` event. Changing it on the site (✎ next to your name), in the popup or in the panel (✎) renames everywhere, including in open rooms (`{ t: 'rename' }` message, announced in the chat). See `web/src/nickname.ts`.
+- **Ads.** Each adapter provides `isAd()` (a visible "Ad" indicator, or another video playing while the main one is stopped). During an ad, the member is in `ad` status: the room waits for them, as for loading.
+- **Keyboard.** Netflix reacts to Space, F, arrows… Keyboard events coming from the panel are stopped in the capture phase on `window`: the page doesn't see them, but the text is still typed (the default action isn't cancelled).
+- **Permissions.** Only the platform domains + the Mellon site. Other sites: `activeTab` and an optional permission requested per site. `storage.session` keeps the tab ↔ room binding (cleared when the browser closes).
 
 ### Tests
 
-Le test de bout en bout (Playwright, non versionné) charge la vraie extension dans Chromium et sert de **fausses pages sous les vrais domaines** (`netflix.com` avec une fausse API `window.netflix`, `crunchyroll.com` avec l'iframe `static.crunchyroll.com`, un site quelconque) : 28 vérifications (passage de main site → onglet, titre, play/saut via l'API Netflix, pause d'un invité refusée, publicité, chat et isolation du clavier, épisode suivant, épisode Prime lu dans le lecteur — hôte en français, invité en anglais, bande-annonce en fond —, iframe Crunchyroll, adaptateur générique).
+The end-to-end test (Playwright, not versioned) loads the real extension in Chromium and serves **fake pages under the real domains** (`netflix.com` with a fake `window.netflix` API, `primevideo.com` with a player and an episode list copied from the real page, `crunchyroll.com` with the `static.crunchyroll.com` iframe, an arbitrary site): 36 checks (site and Netflix tab sharing one seat, title, play/seek through the Netflix API, guest pause refused, ads, chat and keyboard isolation, next episode, Prime episode identified with and without interception — host in French, guest in English, trailer in the background —, Crunchyroll iframe, generic adapter).
 
-**Pas testé sur les vraies plateformes** (impossible depuis le serveur : comptes et DRM). Les sélecteurs (titre Netflix, indicateurs de pub, conteneurs Prime/Disney+) sont des meilleures estimations : ce sont eux qu'il faudra ajuster si une plateforme change son interface. Ouvre la console de l'onglet (F12) : les erreurs de l'extension y apparaissent.
+**Not tested on the real platforms** (impossible from the server: accounts and DRM). The selectors (Netflix title, ad indicators, Prime/Disney+ containers) are best guesses: they're what will need adjusting if a platform changes its interface. Open the tab's console (F12): the extension's errors show up there.
 
-## Ajouter un adaptateur
+## Adding an adapter
 
-Exemple : un site `exemple.tv` dont les pages de lecture sont `https://exemple.tv/regarder/<id>`.
+Example: a site `exemple.tv` whose playback pages are `https://exemple.tv/regarder/<id>`.
 
-1. **Règle d'URL** (si le site doit être reconnu par le site Mellon et avoir ses propres identifiants) : ajouter `'exempletv'` à `SourceKind` dans `shared/protocol.ts` (et à `KINDS` dans `server/src/validate.ts`), puis une règle dans `RULES` de `shared/platforms.ts` :
+1. **URL rule** (if the site should be recognized by the Mellon site and have its own identifiers): add `'exempletv'` to `SourceKind` in `shared/protocol.ts` (and to `KINDS` in `server/src/validate.ts`), then a rule in `RULES` in `shared/platforms.ts`:
    ```ts
    { kind: 'exempletv', host: /(^|\.)exemple\.tv$/, id: (u) => first(/\/regarder\/(\w+)/, u.pathname) },
    ```
-2. **Adaptateur** `extension/src/adapters/exempletv.ts` :
+2. **Adapter** `extension/src/adapters/exempletv.ts`:
    ```ts
    import { anyVisible, mainVideo, PlatformPlayer, urlBased, type Adapter } from './base.ts';
 
@@ -185,15 +193,15 @@ Exemple : un site `exemple.tv` dont les pages de lecture sont `https://exemple.t
      kind: 'exempletv',
      name: 'Exemple TV',
      matches: (loc) => /(^|\.)exemple\.tv$/.test(loc.hostname),
-     // La plus grande <video> chargée, d'au moins 60 s (évite bandes-annonces et pubs).
+     // The largest loaded <video>, at least 60 s long (avoids trailers and ads).
      detectVideo: () => mainVideo([...document.querySelectorAll('video')], 60),
      createPlayer: (video) => new PlatformPlayer(video, { isAd: () => anyVisible('.ad-countdown') }),
-     ...urlBased('exempletv'), // contentId() et source() d'après la règle d'URL
+     ...urlBased('exempletv'), // contentId() and source() from the URL rule
    };
    ```
-   Si le site n'aime pas qu'on touche à la balise `<video>` (comme Netflix), hériter de `PlatformPlayer` et redéfinir `play/pause/seek` (voir `adapters/netflix.ts`).
-3. L'ajouter à `ADAPTERS` dans `extension/src/adapters/index.ts` (avant `generic`).
-4. Déclarer le domaine dans `extension/manifest.json` : `host_permissions` et `content_scripts[].matches` (`"all_frames": true` si la vidéo est dans une iframe).
-5. `npm run build`, recharger l'extension, et tester avec deux navigateurs.
+   If the site doesn't like the `<video>` element being touched (like Netflix), extend `PlatformPlayer` and override `play/pause/seek` (see `adapters/netflix.ts`).
+3. Add it to `ADAPTERS` in `extension/src/adapters/index.ts` (before `generic`).
+4. Declare the domain in `extension/manifest.json`: `host_permissions` and `content_scripts[].matches` (`"all_frames": true` if the video is in an iframe).
+5. `npm run build`, reload the extension, and test with two browsers.
 
-Sans tout ça, l'**adaptateur générique** fonctionne déjà sur la plupart des sites (icône Mellon → *Activer sur cette page*).
+Without all that, the **generic adapter** already works on most sites (Mellon icon → *Activer sur cette page*).

@@ -1,0 +1,107 @@
+# CLAUDE.md — Mellon
+
+Mellon is a watch-party site (synchronized playback + chat) with an MV3 browser extension. The [README](README.md) has the details and the reasoning behind each choice. This file is what you need to know before changing code.
+
+**Hard rule:** Mellon never streams protected video and never circumvents DRM. On Netflix, Prime and other platforms, everyone watches with their own account; the extension only relays play, pause, position and speed. Never propose capturing, restreaming or reading the video stream.
+
+## Architecture
+
+```
+shared/              code shared by the server, the site and the extension
+  protocol.ts        WebSocket messages (`t` field), PROTOCOL_VERSION, LIMITS, SYNC (thresholds)
+  playback.ts        expected position = position + (now − updatedAt) × rate
+  clock.ts           client ↔ server clock offset (NTP-style ping/pong)
+  platforms.ts       Netflix/Prime/… URL → { kind, id } and `kind:id` contentId; primeEpisodeUrl
+  version.ts         extension version comparison
+server/src/          Node + ws: HTTP (pages, /api, /media), WebSocket /ws, in-memory rooms
+  room.ts            a room's reference state, host, waiting (buffering/ad), chat
+  validate.ts        validation of EVERY incoming message (KINDS = accepted source types)
+web/src/core/        client.ts (MellonClient), sync-engine.ts (SyncEngine), player.ts (Player interface),
+                     extension.ts (the site goes through the extension when it is installed)
+web/src/players/     youtube.ts, html5.ts
+web/src/room.ts      room page
+extension/src/       background.ts (service worker), hub.ts (shared connection), content.ts (session
+                     in the tab), overlay.ts/lobby.ts (panels in a closed shadow DOM), bridge.ts
+                     (on the Mellon site), popup.ts, port-socket.ts
+extension/src/adapters/    one file per platform + base.ts (Adapter, PlatformPlayer, DOM helpers)
+extension/src/main-world/  scripts that run INSIDE the page (Netflix: seek API; Prime: titleId)
+deploy/              mellon.service (systemd), Caddyfile
+scripts/             build.mjs (esbuild), deploy.sh
+test/                node:test tests (real WebSocket clients against the real server)
+```
+
+Flow: each client sends `hello`, then timestamped `control` messages (`at`) and its `status` (`loading`, `ready`, `buffering`, `ad`). On every change, the server sends back a full snapshot of the room (`room`).
+
+In the extension, the service worker keeps **one** connection per seat (server + room + clientId). The site and the platform tabs each plug a virtual socket into it. To the server, that is a single member.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | readable build, file watching and restart, on http://localhost:3000 |
+| `npm run build` | `dist/server`, `dist/web`, `dist/extension/{chrome,firefox}`, zips and `version.json` |
+| `npm test` | `--test` build, then `node --test dist/test/*.test.js` |
+| `npm run typecheck` | `tsc` with no emit (esbuild compiles, tsc only checks) |
+| `npm start` | runs `dist/server/main.js` |
+| `./scripts/deploy.sh` | `npm ci`, build, install into `/opt/mellon`, restart `mellon.service`, check `/healthz` |
+
+- **Server targeted by the extension:** https://mellon.grpbingo.win by default. For a local server: `MELLON_SERVER=http://localhost:3100 npm run build`. Never deploy a build made that way; `deploy.sh` rebuilds with the default.
+- **Test server next to production:** `PORT=3100 MEDIA_DIR=$PWD/media node dist/server/main.js`.
+- **Before every commit:** `npm run typecheck && npm test`.
+- **End-to-end tests:** not versioned. They are Playwright scripts that load the real extension in Chromium and serve fake pages under the real domains. For any extension change, check at least Netflix, Prime (with and without interception), Crunchyroll (iframe) and the generic adapter.
+
+## Deployment (this VM)
+
+- Live at https://mellon.grpbingo.win. Caddy (with the `caddy-dns/cloudflare` module, DNS-01 challenge) terminates TLS and proxies to Node on `127.0.0.1:3000`. The Cloudflare DNS record is not proxied.
+- The `mellon` service runs as the `mellon` user, with code in `/opt/mellon` and videos in `/srv/mellon/media`.
+- The Cloudflare token lives in `/etc/caddy/secrets/cloudflare.env`, readable by root only. It never goes into the repo.
+- **Do not touch** the cloudflared tunnel or port 3773: they belong to another service.
+- **Releasing a new extension version:** bump `version` in `extension/manifest.json` **and** in `package.json`, then deploy. `GET /api/extension` then announces the update to installed extensions.
+- **Logs:** `journalctl -u mellon -f`, `/var/log/caddy/mellon.log`.
+
+## Conventions
+
+- **Language:** the whole repo is in **English** (code, comments, commit messages, PR descriptions, CLAUDE.md, DESIGN.md, README), except **text shown in the UI, which stays in French**. French UI typography: « », a space before `:` `?` `!`, the ’ apostrophe. Existing code still has French comments and identifiers; they will be translated in a dedicated commit after the web migration. Do not mix that translation into unrelated changes.
+- **Dependencies:**
+  - Server: no dependency other than `ws`.
+  - Website: React, Vite, Tailwind CSS v4 and shadcn/ui (migration in progress). No other library without asking the user first.
+  - Extension: no dependencies.
+- **UI:** every UI change must follow DESIGN.md.
+- **Strict TypeScript:** `noUncheckedIndexedAccess` and `verbatimModuleSyntax` are on. Imports carry the `.ts` extension (`import … from './x.ts'`). Use `import type` for types.
+- **Comments:** explain the *why*, especially platform behavior (e.g. "Netflix crashes if currentTime is set"). Document every platform quirk right where it is worked around.
+- **Protocol messages:** a new message means changing `shared/protocol.ts`, `server/src/validate.ts` (nothing is accepted without validation) and adding a test in `test/`, all in the same change. Incompatible change: bump `PROTOCOL_VERSION`.
+- **New source type:** `SourceKind` in `protocol.ts`, `KINDS` in `validate.ts`, a rule in `RULES` in `platforms.ts`, and tests in `test/platforms.test.ts`. See "Adding an adapter" in the README.
+- **Git:** the git identity is `Danxylaz`. PRs come through GitHub (`Danxylaz/mellon`, private). Check them before merging (typecheck, tests, extension e2e).
+
+## What must not break
+
+### Sync engine (`web/src/core/sync-engine.ts`, `shared/playback.ts`, `shared/clock.ts`)
+
+The site and the extension share the **same** engine, so any change affects YouTube, hosted videos and every platform at once.
+
+- **Anti-loop, main rule:** a player event is sent to the server **only if it contradicts the shared state**. Never send something just because "the player emitted play". The `SUPPRESS_MS` and `PENDING_MS` windows are only a safety net, not the main mechanism.
+- **Seeks:** the engine detects them (the position moves much more than the elapsed time), because some players don't emit `seeked` reliably.
+- **Positions:** always compute them with `expectedPosition` and the server clock (the `at` of commands). Never raw `Date.now()`.
+- **Thresholds:** the `SYNC` values (1 s drift, 500 ms tick) are tuned to avoid stutter. Only change them with a measurement to back it up.
+- **Waiting:** a member in `buffering` or `ad` puts the room on hold, capped at `WAIT_TIMEOUT_MS`. A member whose autoplay is blocked must **not** block the others.
+- **Attaching the player:** the engine is attached only if the tab's `contentId` **equals** the room source's. Otherwise the status stays `loading` with its own `contentId`. Never apply one episode's position to another.
+- **Host:** a guest's action in host mode is refused **and undone** locally.
+
+### Adapters (`extension/src/adapters/`)
+
+- **Common interface:** an adapter only provides `detectVideo`, `createPlayer` (the shared `Player` interface), `contentId`, `source`, and optionally `goTo`. No sync logic in an adapter.
+- **`contentId`:** it must be **identical for the host and the guest** for the same episode, whatever the language, region or page it was started from. This is the #1 source of bugs.
+- **Netflix:** never write `video.currentTime`; Netflix crashes. Seeks go through `main-world/netflix.ts` (`videoPlayer.seek(ms)`), via a `CustomEvent` with a JSON detail.
+- **Prime Video:** the URL does not contain the episode. Resolution order, to keep as is:
+  1. the `titleId` intercepted in `GetVodPlaybackResources` (`main-world/prime.ts`), ignoring trailers;
+  2. otherwise "Saison X, ép. Y" read in the player, then mapped to a GTI (`amzn1.dv.gti.…`) using the page's episode list, checked against the title or the page's season;
+  3. as a last resort, `prime:<page>:sXeY`.
+
+  The episode link is `…/detail/<gti>/?autoplay=1`. Player CSS classes are hashed: rely on text and stable prefixes (`atvwebplayersdk-`, `#dv-web-player`, `data-testid`).
+- **Crunchyroll:** the video is in a cross-origin iframe (`all_frames`). Only one frame per tab gets the session (`claim`/`granted`), and the service worker passes it the tab's URL.
+- **Stable content:** new content must stay stable for 2 s before anything reacts. Only someone in control who navigates *during* the session changes the source. A guest arriving on another episode overwrites nothing.
+- **Auto-follow:** once per episode and per tab. The host is never sent back. Only a link on the **same site** that leads to the announced content is followed.
+- **Keyboard and panels:** panels live in a **closed** shadow DOM. Keys typed inside are stopped in the capture phase on `window`; otherwise Netflix reacts to Space, F, etc.
+- **Hub (`hub.ts`):** only one `hello` goes to the server, each `pong` goes back to the tab that pinged, the status comes from the tab that has a player, and `notice`s go to the tab that acted. Breaking any of these skews everyone's clocks or status.
+- **Selectors:** they are estimates made without access to the real platforms (accounts, DRM). Only change them based on a real DOM (a screenshot or HTML provided by the user), and keep a fallback.
+- **Permissions:** only the platform domains and the Mellon site. Other sites go through `activeTab` or an optional permission requested per site. Do not widen `host_permissions`.
