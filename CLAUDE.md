@@ -26,7 +26,7 @@ The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the 
 - Fullscreen puts the player block (video + bar) in fullscreen. Without the Fullscreen API (iPhone), the block covers the window with CSS (`data-fullscreen="window"`); hosted files on iPhone use the system video fullscreen. YouTube gets `controls: 0` but no `fs: 0`, so the iframe keeps `allowfullscreen`.
 - `display` becomes `display-sm` below 640px (DESIGN.md).
 - The logo (`web/src/components/logo.tsx`, `web/public/favicon.svg`, `logoMark()` in `extension/src/overlay.ts`, `extension/popup/popup.html`, `extension/icons/*.png`) is provisional. When it changes, update all of them.
-- Extension fonts: Inter/Outfit only if installed on the computer, otherwise the system font. Bundling them (FontFace from bytes, immune to the platforms' CSP) would add about 100 KB to `content.js`; not done.
+- Extension fonts: Inter/Outfit only if installed on the computer, otherwise the system font. Decided with the user (2026-12-14): the system font is enough, do not bundle fonts in the extension.
 - The DESIGN.md color values are copied in three places: `web/src/styles/globals.css`, `extension/src/overlay.css`, `extension/popup/popup.css`. Keep them in step.
 - French UI text uses typographic punctuation (’, …, non-breaking space before : ; ? !), server messages included.
 - Anti-flood notice: « Doucement : trop de messages d’un coup. » (no « ami »).
