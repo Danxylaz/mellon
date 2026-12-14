@@ -1,11 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createRoom, expectNoHorizontalScroll, open } from './helpers.ts';
 
-/** Parts that change on every run: the random room code, the measured sync gap. */
-const changing = (page: Page) => [
-  page.getByRole('button', { name: /copier le lien d’invitation/ }),
-  page.getByRole('status').filter({ hasText: /Synchronisé|Resynchronisation|Chargement/ }),
-];
+/** The measured sync gap changes on every run: masked in screenshots. */
+const changing = (page: Page) => [page.getByRole('status').filter({ hasText: /Synchronisé|Resynchronisation|Chargement/ })];
+
+/**
+ * The room code is random, and its width changes with its letters: show the DESIGN.md
+ * example code instead (display only, the page keeps its real code).
+ */
+async function showExampleCode(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /copier le lien d’invitation/ }).evaluate((button) => {
+    const text = [...button.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
+    if (!text) throw new Error('room code text not found');
+    text.textContent = 'K7F-2QX';
+  });
+}
 
 async function chooseYouTube(page: Page): Promise<void> {
   await page.getByLabel('Lien de la vidéo').fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
@@ -23,6 +32,7 @@ test('room without a video', async ({ page }) => {
   await createRoom(page);
   await expect(page.getByText('Léa a rejoint le salon.')).toBeVisible();
   await expectNoHorizontalScroll(page);
+  await showExampleCode(page);
   await expect(page).toHaveScreenshot('room-empty.png', { fullPage: true, mask: changing(page) });
 });
 
@@ -33,6 +43,7 @@ test('room with a YouTube video', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Lecture', exact: true })).toBeVisible();
   await expect(page.getByText(/Synchronisé/)).toBeVisible();
   await expectNoHorizontalScroll(page);
+  await showExampleCode(page);
   await expect(page).toHaveScreenshot('room-youtube.png', { fullPage: true, mask: changing(page) });
 });
 
