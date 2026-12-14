@@ -28,6 +28,11 @@ typography:
     fontWeight: 700
     lineHeight: 1.05
     letterSpacing: 0px
+  display-sm:
+    fontFamily: Outfit
+    fontSize: 36px
+    fontWeight: 700
+    lineHeight: 1.1
   title:
     fontFamily: Outfit
     fontSize: 22px
@@ -167,6 +172,7 @@ Mapping to shadcn/ui CSS variables (Tailwind v4, in `:root`, single dark theme):
 ## Typography
 
 - **Outfit** for the logo, large headings (`display`) and section or video titles (`title`).
+- `display` becomes `display-sm` below 640px wide, so large headings stay readable on phones.
 - **Inter** for everything else: body text, labels, buttons, chat.
 - The room code (e.g. `K7F-2QX`) uses the `code` style: letter spacing and tabular figures.
 - Playback times (`24:13`) use tabular figures (`font-variant-numeric: tabular-nums`) so they don't jitter.
