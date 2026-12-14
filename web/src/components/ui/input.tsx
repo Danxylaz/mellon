@@ -1,5 +1,5 @@
 import * as React from "react"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 // Mellon (DESIGN.md › Components › Input): `background` fill, `input-border` border,
 // 46px high, gold focus ring.

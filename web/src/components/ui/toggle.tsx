@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 import { Toggle as TogglePrimitive } from "radix-ui"
 
 // Mellon: `segmented` is the segment of the "Moi seul" / "Tout le monde" control

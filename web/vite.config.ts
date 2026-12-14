@@ -34,7 +34,14 @@ export default defineConfig({
   root,
   plugins: [react(), tailwindcss(), sonnerWithoutInlineStyle()],
   html: { cspNonce: CSP_NONCE_PLACEHOLDER },
-  resolve: { alias: { '@': path.join(root, 'src') } },
+  resolve: {
+    alias: [
+      { find: '@', replacement: path.join(root, 'src') },
+      // shadcn/ui components import `cn` from the "cn" package: give them our instance,
+      // configured with the DESIGN.md font sizes (see src/lib/utils.ts). Exact match only.
+      { find: /^cn$/, replacement: path.join(root, 'src/lib/utils.ts') },
+    ],
+  },
   // web/public still holds the legacy pages; scripts/build.mjs copies it.
   publicDir: false,
   build: {

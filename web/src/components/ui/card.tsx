@@ -1,5 +1,5 @@
 import * as React from "react"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 // Mellon (DESIGN.md › Components › Card): size "default" = `card` (home page: rounded.xl,
 // 28px padding), size "sm" = `sidebar-card` (room: rounded.lg, 16px padding). No shadow:

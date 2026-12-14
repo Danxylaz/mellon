@@ -59,7 +59,7 @@ In the extension, the service worker keeps **one** connection per seat (server +
 - **Server targeted by the extension:** https://mellon.grpbingo.win by default. For a local server: `MELLON_SERVER=http://localhost:3100 npm run build`. Never deploy a build made that way; `deploy.sh` rebuilds with the default.
 - **Test server next to production:** `PORT=3100 MEDIA_DIR=$PWD/media node dist/server/main.js`. Stop test servers by PID, never with `pkill -f` on a pattern that could match `mellon.service`.
 - **Site dependencies:** `npm install <pkg> -w web` (goes into `web/package.json`). Server dependencies stay in the root `package.json`.
-- **shadcn/ui components:** `cd web && npx shadcn@latest add <component>`, then adapt the new file to DESIGN.md (variants inside the component, no shadows, French accessible labels).
+- **shadcn/ui components:** `cd web && npx shadcn@latest add <component>`, then adapt the new file to DESIGN.md (variants inside the component, no shadows, French accessible labels). The components import `cn` from the "cn" package; `vite.config.ts` and `web/tsconfig.json` alias that exact import to `web/src/lib/utils.ts`, our instance configured with the DESIGN.md font sizes (`test/cn.test.ts`). Keep the alias, or `text-title` and friends get dropped.
 - **Migrating a page to React:** add its path to `shared/app-routes.ts` **and** a route in `web/src/app.tsx`.
 - **Before every commit:** `npm run typecheck && npm test`.
 - **End-to-end tests:** not versioned. They are Playwright scripts that load the real extension in Chromium and serve fake pages under the real domains. For any extension change, check at least Netflix, Prime (with and without interception), Crunchyroll (iframe) and the generic adapter.
