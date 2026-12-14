@@ -282,7 +282,7 @@ export class Room {
     const text = raw.trim().slice(0, LIMITS.chatMax);
     if (!text) return;
     if (!m.chatBucket.take()) {
-      m.sink?.send({ t: 'notice', code: 'rate_limited', message: 'Doucement, ami : trop de messages à la suite.' });
+      m.sink?.send({ t: 'notice', code: 'rate_limited', message: 'Doucement : trop de messages d’un coup.' });
       return;
     }
     this.pushChat({ id: String(++this.chatSeq), at: Date.now(), from: m.id, name: m.name, text });
@@ -292,7 +292,7 @@ export class Room {
     const name = cleanName(raw, LIMITS.nameMax);
     if (!name || name === m.name) return;
     if (!m.chatBucket.take()) {
-      m.sink?.send({ t: 'notice', code: 'rate_limited', message: 'Doucement, ami : trop de changements à la suite.' });
+      m.sink?.send({ t: 'notice', code: 'rate_limited', message: 'Doucement : trop de changements d’un coup.' });
       return;
     }
     const old = m.name;
