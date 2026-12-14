@@ -8,15 +8,15 @@
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { Toaster } from '@/components/ui/sonner.tsx';
 import { TooltipProvider } from '@/components/ui/tooltip.tsx';
-import { DesignPage } from './pages/design-page.tsx';
+import { ExtensionPage } from './pages/extension-page.tsx';
 import { HomePage } from './pages/home-page.tsx';
 import { NotFoundPage } from './pages/not-found-page.tsx';
 import { RoomPage } from './pages/room-page.tsx';
 
 const router = createBrowserRouter([
   { path: '/', element: <HomePage /> },
-  { path: '/design', element: <DesignPage /> },
   { path: '/r/:code', element: <RoomPage /> },
+  { path: '/extension', element: <ExtensionPage /> },
   { path: '*', element: <NotFoundPage /> },
 ]);
 

@@ -26,8 +26,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /**
- * Creates a room. The host token stays in this browser (localStorage, same key as the
- * legacy pages): it gives the host role back after a reload or a lost connection.
+ * Creates a room. The host token stays in this browser (localStorage): it gives the host
+ * role back after a reload or a lost connection. Same key as the pre-React pages, so hosts
+ * keep their role across that update.
  */
 export async function createRoom(mode: ControlMode): Promise<string> {
   const { code, hostToken } = await request<{ code: string; hostToken: string }>('/api/rooms', {

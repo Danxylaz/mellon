@@ -1,5 +1,5 @@
 /**
- * Everything the room page must know before connecting (same order as the legacy page):
+ * Everything the room page must know before connecting (same order as the pre-React page):
  *  1. the room exists (GET /api/rooms/:code);
  *  2. the seat this browser may already have in it through the extension (a linked
  *     Netflix tab…): then we take the same clientId, so we stay one member;

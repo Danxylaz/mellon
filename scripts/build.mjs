@@ -12,7 +12,7 @@
  *
  * The React site (web/index.html) is built by Vite (web/vite.config.ts) into dist/web; in
  * --dev mode, the Vite dev server (hot reload, http://localhost:5173) runs next to Node and
- * forwards the API, the WebSocket and the legacy pages to it.
+ * forwards the API, the WebSocket, hosted videos and downloads to it.
  *
  * Pourquoi esbuild et pas `tsc` : esbuild retire les types et regroupe les imports en
  * un seul fichier, en quelques millisecondes. `tsc` sert uniquement à *vérifier* les types
@@ -51,15 +51,6 @@ const configs = [
     format: 'esm',
     target: 'node22',
     packages: 'external', // `ws` reste dans node_modules
-  },
-  {
-    ...common,
-    entryPoints: ['web/src/home.ts', 'web/src/room.ts', 'web/src/extension-page.ts'],
-    outdir: 'dist/web/js',
-    platform: 'browser',
-    format: 'esm',
-    target: ['chrome100', 'firefox100', 'safari15'],
-    minify: !dev,
   },
 ];
 

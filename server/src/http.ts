@@ -123,12 +123,8 @@ export function createHttpHandler(rooms: RoomManager, opts: HttpOptions) {
 
       // ---- Pages
       if (req.method !== 'GET' && req.method !== 'HEAD') return text(res, 405, 'Méthode non autorisée');
-      // React app (web/index.html): pages listed in shared/app-routes.ts. The others are
-      // still the legacy pages until their migration.
+      // React app (web/index.html): the pages listed in shared/app-routes.ts.
       if (isAppRoute(p)) return serveApp(res, opts.webDir);
-      if (p === '/') return serveStatic(res, opts.webDir, 'home.html');
-      if (/^\/r\/[A-Za-z0-9]{6}\/?$/.test(p)) return serveStatic(res, opts.webDir, 'room.html');
-      if (p === '/extension') return serveStatic(res, opts.webDir, 'extension.html');
       return serveStatic(res, opts.webDir, p.slice(1));
     } catch (err) {
       console.error('[http]', err);

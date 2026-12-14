@@ -1,12 +1,12 @@
 /**
  * Pages rendered by the React app (web/index.html). Both the Node server and the Vite dev
- * server read this list, so a page moves from the legacy site to React in one place.
+ * server read this list: the server answers these paths with web/index.html.
  * Client-side routing itself lives in web/src/app.tsx; keep the two in step.
  */
 const APP_ROUTES: RegExp[] = [
   /^\/$/, // home
-  /^\/design\/?$/, // theme preview, migration step 1
   /^\/r\/[A-Za-z0-9]{6}\/?$/, // a room
+  /^\/extension\/?$/, // extension download and install steps
 ];
 
 export function isAppRoute(pathname: string): boolean {

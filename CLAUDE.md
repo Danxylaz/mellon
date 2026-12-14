@@ -14,9 +14,9 @@ The site is being migrated to React + Vite + Tailwind CSS v4 + shadcn/ui on the 
 3. Room page (`/r/:code`): `web/src/room/session.ts` wraps the unchanged client + sync engine for `useSyncExternalStore`; components in `web/src/pages/room/`.
 4. `@shadcn/lint` with Oxlint (`web/.oxlintrc.json`, `npm run lint`): no raw Tailwind colors (white and black included), no restyling of components outside layout classes. Zero errors.
 5. Playwright (`npm run test:e2e`, `test/e2e/`): PC Chromium, Firefox and WebKit, iPhone 15 (WebKit), Pixel 7 (Chromium). Screenshots of home, empty room and room with a YouTube video in every format, no horizontal scroll, and a host + guest sync test. Fake YouTube player in `test/e2e/fake-youtube.ts`.
+5b. `/extension` page in React (`web/src/pages/extension-page.tsx`, e2e screenshots and installed/outdated states). Legacy site removed: `.html` pages, `style.css`, `star.svg`, `home.ts`, `room.ts`, `extension-page.ts`, the `/design` preview, their esbuild entry and server routes. Every page is now React; the extension imports only `web/src/core/`, `players/`, `ui.ts` and `nickname.ts`, all kept.
 
 **Remaining**
-5b. Before step 6: migrate `/extension` to React, then delete `web/public/style.css`, the legacy `.html` pages, `web/src/home.ts`, `room.ts`, `extension-page.ts`, the `/design` preview page, and the legacy routes in `server/src/http.ts`. Add `/extension` to the e2e screenshots.
 6. Extension overlay: Shadow DOM CSS variables from DESIGN.md (no React). Bump the version in `extension/manifest.json` and `package.json`.
 7. Deploy with `./scripts/deploy.sh` to mellon.grpbingo.win (direct Cloudflare DNS, no proxy), then check `/healthz` and the pages.
 
@@ -68,10 +68,10 @@ shared/              code shared by the server, the site and the extension
 server/src/          Node + ws: HTTP (pages, /api, /media), WebSocket /ws, in-memory rooms
   room.ts            a room's reference state, host, waiting (buffering/ad), chat
   validate.ts        validation of EVERY incoming message (KINDS = accepted source types)
-web/                 website: React + Vite + Tailwind v4 + shadcn/ui (migration from plain TS in progress)
+web/                 website: React + Vite + Tailwind v4 + shadcn/ui (formerly plain TS)
   package.json       npm workspace "@mellon/web": the site's dependencies (one node_modules, at the root)
   index.html         React entry; vite.config.ts, tsconfig.json (Bundler resolution, "@/" alias), components.json
-  public/            legacy pages (home.html, room.html, extension.html, style.css) + favicon, copied as is
+  public/            favicon, copied as is by scripts/build.mjs
 web/src/core/        client.ts (MellonClient), sync-engine.ts (SyncEngine), player.ts (Player interface),
                      extension.ts (the site goes through the extension when it is installed)
 web/src/players/     youtube.ts, html5.ts
@@ -81,7 +81,7 @@ web/src/main.tsx, app.tsx    React entry and routes
 web/src/components/logo.tsx  logo mark (PROVISIONAL, size prop); brand.tsx = mark + word + home link
 web/src/components/ui/       shadcn/ui components, adapted to DESIGN.md (variants live here)
 web/src/styles/globals.css   theme: DESIGN.md tokens as shadcn/Tailwind variables
-web/src/room.ts, home.ts     legacy pages (removed at the end of the migration)
+web/src/pages/                one file per page (home, room, extension, not found) + their parts in subfolders
 extension/src/       background.ts (service worker), hub.ts (shared connection), content.ts (session
                      in the tab), overlay.ts/lobby.ts (panels in a closed shadow DOM), bridge.ts
                      (on the Mellon site), popup.ts, port-socket.ts
@@ -113,7 +113,7 @@ In the extension, the service worker keeps **one** connection per seat (server +
 - **Test server next to production:** `PORT=3100 MEDIA_DIR=$PWD/media node dist/server/main.js` (`RESOLVE_TITLES=0` skips the title lookups, `CREATE_BURST` raises the per-IP room creation burst, 10 by default; tests only, never set in `mellon.service` or `deploy.sh`). Stop test servers by PID, never with `pkill -f` on a pattern that could match `mellon.service`.
 - **Site dependencies:** `npm install <pkg> -w web` (goes into `web/package.json`). Server dependencies stay in the root `package.json`.
 - **shadcn/ui components:** `cd web && npx shadcn@latest add <component>`, then adapt the new file to DESIGN.md (variants inside the component, no shadows, French accessible labels). The components import `cn` from the "cn" package; `vite.config.ts` and `web/tsconfig.json` alias that exact import to `web/src/lib/utils.ts`, our instance configured with the DESIGN.md font sizes (`test/cn.test.ts`). Keep the alias, or `text-title` and friends get dropped.
-- **Migrating a page to React:** add its path to `shared/app-routes.ts` **and** a route in `web/src/app.tsx`. Link and navigate between pages with `SiteLink` / `useOpenPage` (`web/src/lib/navigation.tsx`): they use React Router for React pages and a full page load for legacy ones.
+- **Adding a page:** add its path to `shared/app-routes.ts` (the server answers it with `index.html`) **and** a route in `web/src/app.tsx`. Link and navigate with `SiteLink` / `useOpenPage` (`web/src/lib/navigation.tsx`): React Router for pages, a full load for files such as downloads.
 - **Before every commit:** `npm run typecheck && npm run lint && npm test`. Fix lint errors with tokens and component variants, not by loosening `web/.oxlintrc.json`.
 - **Website end-to-end tests** (`test/e2e/`, versioned): real server and browsers, fake YouTube player, every other origin blocked. Reference screenshots live in `test/e2e/__screenshots__` and are only valid on this VM (Linux ARM fonts). Playwright's WebKit build for Linux ARM links against system libraries that Ubuntu does not ship by default; they were installed on 2026-12-14 with `sudo apt-get install --no-install-recommends libgstreamer1.0-0 libgtk-4-1 libgraphene-1.0-0 libxslt1.1 libevent-2.1-7t64 libgstreamer-plugins-base1.0-0 libgstreamer-gl1.0-0 libgstreamer-plugins-bad1.0-0 libwebpdemux2 libavif16 libharfbuzz-icu0 libjpeg-turbo8 libsoup-3.0-0 libwayland-server0 libmanette-0.2-0 libenchant-2-2 libsecret-1-0 libhyphen0 libgles2` (the list `npx playwright install webkit` prints). Libraries only, no service; Chromium and Firefox needed none.
 - **Extension end-to-end tests:** not versioned. They are Playwright scripts that load the real extension in Chromium and serve fake pages under the real domains. For any extension change, check at least Netflix, Prime (with and without interception), Crunchyroll (iframe) and the generic adapter.

@@ -3,7 +3,7 @@
  * the extension and the tests (scripts/build.mjs drives both).
  *
  * In development, Vite serves the React pages with hot reload and forwards everything else
- * (API, WebSocket, hosted videos, legacy pages not migrated yet) to the Node server.
+ * (API, WebSocket, hosted videos, extension downloads) to the Node server.
  */
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
@@ -42,11 +42,11 @@ export default defineConfig({
       { find: /^cn$/, replacement: path.join(root, 'src/lib/utils.ts') },
     ],
   },
-  // web/public still holds the legacy pages; scripts/build.mjs copies it.
+  // web/public (the favicon) is copied by scripts/build.mjs.
   publicDir: false,
   build: {
     outDir: path.join(root, '../dist/web'),
-    emptyOutDir: false, // dist/web also receives the legacy pages and the extension zips
+    emptyOutDir: false, // dist/web also receives web/public and the extension zips
     target: ['chrome111', 'firefox128', 'safari16.4'], // Tailwind v4's own browser floor
     sourcemap: true,
   },
