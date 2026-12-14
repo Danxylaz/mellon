@@ -31,14 +31,16 @@ function fakeYouTubeApi(): void {
     private muted = false;
     private volume = 100;
     private readonly events: Events;
+    private readonly screen: HTMLElement;
 
     constructor(el: HTMLElement, opts: { videoId?: string; events?: Events }) {
       this.events = opts.events ?? {};
       // The real API replaces `el` with an iframe; a plain block is enough here. Inline
       // styles through the CSSOM are allowed by the page's CSP (no <style> element).
-      const screen = document.createElement('div');
+      const screen = (this.screen = document.createElement('div'));
       screen.dataset.testid = 'fake-youtube';
       screen.dataset.videoId = opts.videoId ?? '';
+      screen.dataset.volume = '100'; // read by the tests (volume.spec.ts)
       Object.assign(screen.style, {
         width: '100%',
         height: '100%',
@@ -95,7 +97,10 @@ function fakeYouTubeApi(): void {
     getVideoData(): { title: string } { return { title: 'Vidéo de test' }; }
     isMuted(): boolean { return this.muted; }
     getVolume(): number { return this.volume; }
-    setVolume(volume: number): void { this.volume = Math.max(0, Math.min(100, Math.round(volume))); }
+    setVolume(volume: number): void {
+      this.volume = Math.max(0, Math.min(100, Math.round(volume)));
+      this.screen.dataset.volume = String(this.volume);
+    }
     mute(): void { this.muted = true; }
     unMute(): void { this.muted = false; }
     destroy(): void {}

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { installFakeYouTube } from './fake-youtube.ts';
 
 /** Every page under test: fake YouTube, no other network, fonts loaded. */
@@ -34,4 +34,32 @@ export async function chooseYouTube(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Regarder' }).click();
   await expect(page.getByTestId('fake-youtube')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Vidéo de test' })).toBeVisible();
+}
+
+/**
+ * The host picks the server's test video, test/e2e/media/mire-test.webm (Playwright runs
+ * the server with MEDIA_DIR=test/e2e/media). 12 s of colour bars, 160×90, VP8, no sound,
+ * ~8 KB. Made with:
+ *   ffmpeg -f lavfi -i "smptebars=size=160x90:rate=2:duration=12" \
+ *     -c:v libvpx -b:v 8k -crf 50 -g 2 -an test/e2e/media/mire-test.webm
+ */
+export async function chooseServerVideo(page: Page): Promise<void> {
+  test.skip(
+    page.context().browser()?.browserType().name() === 'webkit',
+    'Playwright WebKit on this VM crashes on any <video> (no GStreamer decoder plugins installed, see CLAUDE.md)',
+  );
+  await page.getByRole('button', { name: /mire-test\.webm/ }).click();
+  await expect(page.getByRole('heading', { name: 'mire-test' })).toBeVisible();
+  // Loaded: the control bar is there (it waits for the player to be ready).
+  await expect(page.getByRole('slider', { name: 'Position de lecture' })).toBeVisible();
+}
+
+/**
+ * Presses a button of the player's control bar. Over a server video the bar fades out
+ * after 3 s of playback without pointer activity, and Playwright checks that the button
+ * can be clicked BEFORE moving the mouse: hover the player first, like a person would.
+ */
+export async function pressBar(page: Page, name: string): Promise<void> {
+  await page.getByTestId('player').hover();
+  await page.getByRole('button', { name, exact: true }).click();
 }

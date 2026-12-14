@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { chooseYouTube, createRoom, expectNoHorizontalScroll, open } from './helpers.ts';
+import { chooseServerVideo, chooseYouTube, createRoom, expectNoHorizontalScroll, open, pressBar } from './helpers.ts';
 
 /** The measured sync gap changes on every run: masked in screenshots. */
 const changing = (page: Page) => [page.getByRole('status').filter({ hasText: /Synchronisé|Resynchronisation|Chargement/ })];
@@ -40,37 +40,39 @@ test('room with a YouTube video', async ({ page }) => {
   await expect(page).toHaveScreenshot('room-youtube.png', { fullPage: true, mask: changing(page) });
 });
 
-test('a guest follows the host', async ({ page, browser }, testInfo) => {
-  const code = await createRoom(page, 'Léa');
-  await chooseYouTube(page);
+for (const kind of ['YouTube', 'server video'] as const) {
+  test(`a guest follows the host (${kind})`, async ({ page, browser }, testInfo) => {
+    const code = await createRoom(page, 'Léa');
+    await (kind === 'YouTube' ? chooseYouTube(page) : chooseServerVideo(page));
 
-  const guestContext = await browser.newContext(testInfo.project.use);
-  const guest = await guestContext.newPage();
-  await open(guest, `/r/${code}`);
-  await expect(guest.getByRole('heading', { name: 'Entrer dans le salon' })).toBeVisible();
-  await guest.getByLabel('Ton pseudo').fill('Inès');
-  await guest.getByRole('button', { name: 'Entrer' }).click();
-  await expect(guest.getByTestId('fake-youtube')).toBeVisible();
-  await expect(page.getByText('Inès a rejoint le salon.')).toBeVisible();
-  await expectNoHorizontalScroll(guest);
+    const guestContext = await browser.newContext(testInfo.project.use);
+    const guest = await guestContext.newPage();
+    await open(guest, `/r/${code}`);
+    await expect(guest.getByRole('heading', { name: 'Entrer dans le salon' })).toBeVisible();
+    await guest.getByLabel('Ton pseudo').fill('Inès');
+    await guest.getByRole('button', { name: 'Entrer' }).click();
+    await expect(guest.getByRole('slider', { name: 'Position de lecture' })).toBeVisible();
+    await expect(page.getByText('Inès a rejoint le salon.')).toBeVisible();
+    await expectNoHorizontalScroll(guest);
 
-  // Play on the host: the guest's player starts too.
-  await page.getByRole('button', { name: 'Lecture', exact: true }).click();
-  await expect(guest.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
-  await expect.poll(() => shownTime(guest), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+    // Play on the host: the guest's player starts too.
+    await pressBar(page, 'Lecture');
+    await expect(guest.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await expect.poll(() => shownTime(guest), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
 
-  // Pause on the host: same position on both sides, within the sync threshold (1 s).
-  await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await expect(guest.getByRole('button', { name: 'Lecture', exact: true })).toBeVisible();
-  await expect.poll(async () => Math.abs((await shownTime(page)) - (await shownTime(guest)))).toBeLessThanOrEqual(1);
+    // Pause on the host: same position on both sides, within the sync threshold (1 s).
+    await pressBar(page, 'Pause');
+    await expect(guest.getByRole('button', { name: 'Lecture', exact: true })).toBeVisible();
+    await expect.poll(async () => Math.abs((await shownTime(page)) - (await shownTime(guest)))).toBeLessThanOrEqual(1);
 
-  // Host-only control (the default): the guest's play is refused and undone.
-  await guest.getByRole('button', { name: 'Lecture', exact: true }).click();
-  await expect(guest.getByRole('button', { name: 'Lecture', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Lecture', exact: true })).toBeVisible();
+    // Host-only control (the default): the guest's play is refused and undone.
+    await pressBar(guest, 'Lecture');
+    await expect(guest.getByRole('button', { name: 'Lecture', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Lecture', exact: true })).toBeVisible();
 
-  await guestContext.close();
-});
+    await guestContext.close();
+  });
+}
 
 /**
  * DESIGN.md › Layout › Room: video + control bar + title row always fit in the window with
