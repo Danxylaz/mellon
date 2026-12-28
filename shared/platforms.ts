@@ -10,13 +10,19 @@
  */
 import type { MediaSource, SourceKind } from './protocol.ts';
 
-export type PlatformKind = Extract<SourceKind, 'netflix' | 'prime' | 'crunchyroll' | 'disney'>;
+/**
+ * Sites recognized by their address. YouTube is one for the extension (watching on
+ * youtube.com, see extension/src/adapters/youtube.ts); the site plays YouTube in its own
+ * player and reads YouTube links with web/src/youtube-url.ts.
+ */
+export type PlatformKind = Extract<SourceKind, 'netflix' | 'prime' | 'crunchyroll' | 'disney' | 'youtube'>;
 
 export const PLATFORM_LABEL: Record<string, string> = {
   netflix: 'Netflix',
   prime: 'Prime Video',
   crunchyroll: 'Crunchyroll',
   disney: 'Disney+',
+  youtube: 'YouTube',
   generic: 'un autre site',
 };
 
@@ -56,6 +62,16 @@ const RULES: Rule[] = [
     kind: 'disney',
     host: /(^|\.)disneyplus\.com$/,
     id: (u) => first(/\/(?:video|play)\/([A-Za-z0-9-]+)/, u.pathname),
+  },
+  {
+    // https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42&list=…  → the id alone, like the
+    // site's player (youtu.be/ID redirects to this page). No Shorts, no home page.
+    kind: 'youtube',
+    host: /^(www\.|m\.)?youtube\.com$/,
+    id: (u) => {
+      const v = u.searchParams.get('v');
+      return u.pathname === '/watch' && v && /^[A-Za-z0-9_-]{11}$/.test(v) ? v : null;
+    },
   },
 ];
 
@@ -108,6 +124,7 @@ function genericId(u: URL): string {
 function canonicalUrl(kind: PlatformKind, u: URL, id: string): string {
   switch (kind) {
     case 'netflix': return `https://www.netflix.com/watch/${id}`;
+    case 'youtube': return `https://www.youtube.com/watch?v=${id}`;
     case 'crunchyroll': return `${u.origin}${u.pathname}`;
     default: return `${u.origin}${u.pathname}`;
   }

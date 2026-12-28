@@ -95,5 +95,15 @@ export type CtlUp =
 export type WsUp =
   /** `rename` : pseudo que l'onglet vient de choisir (bouton ✎ du site), qui remplace celui de la place. */
   | { t: 'open'; url: string; room: string; clientId: string; rename?: string }
-  | { t: 'send'; data: string };
-export type WsDown = { t: 'open' } | { t: 'msg'; data: string } | { t: 'close' };
+  | { t: 'send'; data: string }
+  /** From the site, « Revenir au lecteur du site »: the seat's platform tabs let go of the video. */
+  | { t: 'takeover' };
+export type WsDown =
+  | { t: 'open' }
+  | { t: 'msg'; data: string }
+  | { t: 'close' }
+  /**
+   * To the site only: another tab of the same seat (YouTube…) plays the room's video
+   * (`contentId`), or none does anymore (null). The site then removes its own player.
+   */
+  | { t: 'elsewhere'; contentId: string | null };

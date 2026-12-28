@@ -41,6 +41,13 @@ export interface RoomSessionState {
   sourceBy: string | null;
   /** The session is over: our seat moved to another tab, or the room refused us. */
   end: SessionEnd | null;
+  /**
+   * Another tab of our seat plays the room's video (YouTube opened with the extension): its
+   * content id. The page then shows a panel instead of its own player (no double sound).
+   */
+  playingElsewhere: string | null;
+  /** The site's YouTube player refuses the current video (see YouTubeError.embedRefused). */
+  embedRefused: boolean;
 }
 
 const sourceKey = (s: MediaSource | null) => (s ? `${s.kind}:${s.id}` : null);
@@ -56,6 +63,8 @@ export class RoomSession {
   private readonly offs: (() => void)[] = [];
   /** Start position asked in a YouTube link (…&t=90), applied once the video is chosen. */
   private pendingStart: { key: string; seconds: number } | null = null;
+  /** The socket through the extension, when there is one (for « Revenir au lecteur du site »). */
+  private extSocket: ExtensionSocket | null = null;
 
   constructor(private readonly opts: RoomSessionOptions) {
     let viaExtension = opts.viaExtension;
@@ -66,7 +75,12 @@ export class RoomSession {
       // we fall back to our own WebSocket.
       socket: (url) => {
         if (!viaExtension) return new WebSocket(url) as unknown as SocketLike;
-        return new ExtensionSocket(opts.code, opts.clientId, () => { viaExtension = false; });
+        const socket = new ExtensionSocket(opts.code, opts.clientId, () => { viaExtension = false; });
+        socket.onelsewhere = (playingElsewhere) => {
+          if (playingElsewhere !== this.state.playingElsewhere) this.set({ playingElsewhere });
+        };
+        this.extSocket = socket;
+        return socket;
       },
       room: opts.code,
       name: opts.name,
@@ -87,6 +101,8 @@ export class RoomSession {
       sourceVersion: 0,
       sourceBy: null,
       end: null,
+      playingElsewhere: null,
+      embedRefused: false,
     };
 
     const c = this.client;
@@ -137,6 +153,7 @@ export class RoomSession {
     if (cause === 'source') {
       // The server reset playback for the new video, even if it is the same one: rebuild.
       patch.sourceVersion = this.state.sourceVersion + 1;
+      patch.embedRefused = false;
       patch.sourceBy = room.members.find((m) => m.id === by)?.name ?? null;
       const key = sourceKey(room.source);
       if (by === this.client.you && this.pendingStart?.key === key) this.client.control('seek', this.pendingStart.seconds);
@@ -165,6 +182,16 @@ export class RoomSession {
   setSource(source: MediaSource, startSeconds?: number): void {
     this.pendingStart = startSeconds ? { key: sourceKey(source)!, seconds: startSeconds } : null;
     this.client.setSource(source);
+  }
+
+  /** The site's player says whether YouTube refuses the current video here. */
+  setEmbedRefused(embedRefused: boolean): void {
+    if (embedRefused !== this.state.embedRefused) this.set({ embedRefused });
+  }
+
+  /** « Revenir au lecteur du site »: the platform tabs of our seat let go of the video. */
+  takeOverPlayback(): void {
+    this.extSocket?.takeover();
   }
 
   chat(text: string): void { this.client.chat(text); }

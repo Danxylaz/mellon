@@ -466,4 +466,53 @@ describe('hub : une place partagée par plusieurs onglets', () => {
 
     h2.hub.close(); other.close();
   });
+
+  test('one player per seat: the site makes way for the YouTube tab, and takes over again', async () => {
+    const { code } = await createRoom('all');
+    const { hub } = makeHub(code);
+    const site = new FakePeer(hub);
+    const tab = new FakePeer(hub);
+    await site.join('Arwen', 'web');
+    await tab.join('Arwen', 'extension');
+    const key = 'youtube:dQw4w9WgXcQ';
+    site.send({ t: 'source', source: { kind: 'youtube', id: 'dQw4w9WgXcQ' } });
+    await site.waitMsg((m) => m.t === 'room' && m.cause === 'source');
+
+    // The tab is loading (no ready player yet): the site keeps its own.
+    tab.send({ t: 'status', status: 'loading', contentId: key });
+    await sleep(50);
+    assert.ok(!site.downs.some((m) => m.t === 'elsewhere' && m.contentId), 'not yet');
+    // The tab plays the room's video: the site is told, never the tab itself.
+    tab.send({ t: 'status', status: 'ready', contentId: key });
+    await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === key);
+    assert.ok(!tab.downs.some((m) => m.t === 'elsewhere'));
+
+    // Another video in the tab (not the room's): the site gets its player back.
+    const from = site.downs.length;
+    tab.send({ t: 'status', status: 'ready', contentId: 'youtube:AAAAAAAAAAA' });
+    await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === null, from);
+    tab.send({ t: 'status', status: 'ready', contentId: key });
+    await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === key, from);
+
+    // « Revenir au lecteur du site »: the tab hands the seat back (as if taken elsewhere).
+    const fromTab = tab.msgs.length;
+    hub.takeover(site);
+    const err = await tab.waitMsg((m) => m.t === 'error', fromTab);
+    assert.equal(err.t === 'error' && err.code, 'replaced');
+    assert.ok(tab.closed >= 1, 'tab port closed');
+    assert.equal(site.closed, 0, 'the site stays connected');
+    await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === null, site.downs.length - 1);
+
+    // A platform tab cannot push the others out.
+    const tab2 = new FakePeer(hub);
+    await tab2.join('Arwen', 'extension');
+    tab2.send({ t: 'status', status: 'ready', contentId: key });
+    const tab3 = new FakePeer(hub);
+    await tab3.join('Arwen', 'extension');
+    hub.takeover(tab3);
+    await sleep(50);
+    assert.equal(tab2.closed, 0);
+    hub.close();
+  });
 });
+

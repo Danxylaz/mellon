@@ -34,7 +34,7 @@ async function showUpdate(): Promise<void> {
 async function render(): Promise<void> {
   const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url || !/^https?:/.test(tab.url)) {
-    return void main.replaceChildren(h('p', { class: 'muted' }, 'Ouvre la page de la vidéo (Netflix, Prime Video, Crunchyroll, Disney+ ou un autre site), puis clique à nouveau sur Mellon.'));
+    return void main.replaceChildren(h('p', { class: 'muted' }, 'Ouvre la page de la vidéo (Netflix, Prime Video, Crunchyroll, Disney+, YouTube ou un autre site), puis clique à nouveau sur Mellon.'));
   }
   const tabId = tab.id;
   const url = new URL(tab.url);

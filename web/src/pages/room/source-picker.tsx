@@ -61,7 +61,9 @@ export function SourcePicker({ idPrefix = 'source' }: { idPrefix?: string }) {
           ? 'Colle le lien de la vidéo.'
           : /netflix|primevideo|amazon|crunchyroll|disneyplus/i.test(link)
             ? 'Ouvre l’épisode ou le film sur la plateforme, puis copie le lien de la page de lecture.'
-            : 'Ce n’est pas un lien valide.',
+            : /youtube|youtu\.be/i.test(link)
+              ? 'Colle le lien d’une vidéo YouTube (sa page de lecture).'
+              : 'Ce n’est pas un lien valide.',
       );
       return;
     }

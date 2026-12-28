@@ -72,7 +72,8 @@ configs.push({
   target: ['chrome111', 'firefox128'],
   minify: false, // code lisible : les boutiques (et toi) peuvent le relire
   loader: { '.css': 'text' },
-  define: { 'process.env.MELLON_SERVER': JSON.stringify(SERVER) },
+  // Panels in a closed shadow DOM (see extension/src/overlay.ts › SHADOW_MODE).
+  define: { 'process.env.MELLON_SERVER': JSON.stringify(SERVER), 'process.env.MELLON_SHADOW': '"closed"' },
 });
 
 if (withTests) {

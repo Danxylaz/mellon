@@ -16,9 +16,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MediaSource } from '../../../../shared/protocol.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { Html5Player } from '../../players/html5.ts';
-import { YouTubePlayer } from '../../players/youtube.ts';
+import { YouTubeError, YouTubePlayer } from '../../players/youtube.ts';
 import { ControlBar, savedVolume, seekBy, stepVolume, toggleMute, togglePlay } from './control-bar.tsx';
 import { useRoom } from './room-context.tsx';
+import { YouTubeRefused } from './youtube-elsewhere.tsx';
 
 /** The two players the site draws itself, with the extras its control bar needs. */
 export type SitePlayer = YouTubePlayer | Html5Player;
@@ -51,7 +52,7 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
     let cancelled = false;
     let created: SitePlayer | null = null;
 
-    const fail = (message: string) => {
+    const fail = (err: unknown) => {
       // The player cannot be used: unplug it. The engine reports us as « chargement… »
       // and the others go on without us after the waiting delay.
       session.detach();
@@ -59,14 +60,15 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
       created = null;
       host.replaceChildren();
       setPlayer(null);
-      setError(message);
+      setError(err instanceof Error ? err.message : String(err));
+      session.setEmbedRefused(err instanceof YouTubeError && err.embedRefused);
     };
 
     void (async () => {
       try {
         let p: SitePlayer;
         if (kind === 'youtube') {
-          p = await YouTubePlayer.create(host, id, (message) => !cancelled && fail(message), { controls: false });
+          p = await YouTubePlayer.create(host, id, (err) => !cancelled && fail(err), { controls: false });
         } else {
           const video = document.createElement('video');
           video.className = 'size-full object-contain';
@@ -83,7 +85,7 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
         session.attach(p, `${kind}:${id}`);
         setPlayer(p);
       } catch (err) {
-        if (!cancelled) fail(err instanceof Error ? err.message : String(err));
+        if (!cancelled) fail(err);
       }
     })();
 
@@ -186,6 +188,17 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [player, toggleFullscreen, wake]);
+
+  // YouTube refuses to play this video here: a panel offers youtube.com instead.
+  if (youtube && error && state.embedRefused) {
+    // An empty host stays mounted (hidden): nothing else may take the ref meanwhile.
+    return (
+      <>
+        <div ref={hostRef} hidden />
+        <YouTubeRefused source={source} />
+      </>
+    );
+  }
 
   return (
     <div

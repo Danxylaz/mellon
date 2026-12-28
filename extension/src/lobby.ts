@@ -11,7 +11,7 @@
  */
 import { h } from '../../web/src/ui.ts';
 import type { Session } from './messages.ts';
-import { ICONS, icon, isolateKeyboard, logoMark, placeHost } from './overlay.ts';
+import { autoHide, ICONS, icon, isolateKeyboard, logoMark, placeHost, SHADOW_MODE } from './overlay.ts';
 import css from './overlay.css';
 
 export interface LobbyView {
@@ -36,12 +36,13 @@ export class Lobby {
   private readonly tab: HTMLButtonElement;
   private readonly body: HTMLElement;
   private readonly cleanup: (() => void)[] = [];
+  private readonly tabIdle: { wake: () => void; destroy: () => void };
   private sig = '';
   private busy = false;
 
   constructor(private readonly actions: LobbyActions, collapsed: boolean) {
     this.host.setAttribute('data-mellon', '');
-    const root = this.host.attachShadow({ mode: 'closed' });
+    const root = this.host.attachShadow({ mode: SHADOW_MODE });
     const style = document.createElement('style');
     style.textContent = css;
     this.body = h('div', { class: 'lobby-body' });
@@ -54,6 +55,8 @@ export class Lobby {
     this.tab = h('button', { type: 'button', class: 'tab', title: 'Regarder à plusieurs avec Mellon', 'aria-label': 'Ouvrir le panneau Mellon', onclick: () => this.setCollapsed(false) });
     this.tab.append(logoMark());
     root.append(style, this.panel, this.tab);
+    this.tabIdle = autoHide(this.tab);
+    this.cleanup.push(() => this.tabIdle.destroy());
     this.setCollapsed(collapsed, false);
     placeHost(this.host);
     this.cleanup.push(isolateKeyboard(this.host));
@@ -65,6 +68,7 @@ export class Lobby {
   private setCollapsed(c: boolean, remember = true): void {
     this.panel.hidden = c;
     this.tab.hidden = !c;
+    if (c) this.tabIdle.wake();
     if (remember) this.actions.collapse(c);
   }
 

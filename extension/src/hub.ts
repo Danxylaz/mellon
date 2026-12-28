@@ -16,12 +16,17 @@
  *    horloges des autres seraient faussées) ;
  *  - status : on envoie celui de l'onglet qui a vraiment un lecteur (« prêt » bat
  *    « chargement ») — le site affiche « regardez sur Netflix » et n'a pas de lecteur ;
- *  - notice (« seul l'hôte contrôle… ») : à l'onglet qui a agi, pas à tous.
+ *  - notice (« seul l'hôte contrôle… ») : à l'onglet qui a agi, pas à tous ;
+ *  - one player per seat: when a platform tab plays the room's video (YouTube opened
+ *    from the room), the site's pages are told (« elsewhere ») and remove their embedded
+ *    player (no double sound). « Revenir au lecteur du site » (takeover) does the
+ *    opposite: the platform tabs hand the seat back, as if it had been taken elsewhere,
+ *    and can « Reprendre ici ».
  *
  * Aucune API d'extension ici (testable dans Node, voir test/hub.test.ts).
  */
 import { sourceKey } from '../../shared/platforms.ts';
-import { LIMITS, type ChatMessage, type ClientMessage, type MemberStatus, type RoomSnapshot, type ServerMessage } from '../../shared/protocol.ts';
+import { LIMITS, type ChatMessage, type ClientKind, type ClientMessage, type MemberStatus, type RoomSnapshot, type ServerMessage } from '../../shared/protocol.ts';
 import type { SocketLike } from '../../web/src/core/client.ts';
 import type { WsDown } from './messages.ts';
 
@@ -42,6 +47,10 @@ interface PeerState {
   /** Nouveau pseudo choisi explicitement (bouton ✎ du site), à appliquer à son hello. */
   rename?: string;
   status: { status: MemberStatus; contentId: string | null; rank: number; seq: number } | null;
+  /** The site or a platform tab (from its hello). */
+  client?: ClientKind;
+  /** Last « elsewhere » sent to this site page. */
+  elsewhere?: string | null;
 }
 
 export interface HubHooks {
@@ -138,7 +147,7 @@ export class Hub {
   detach(peer: HubPeer): void {
     if (!this.peers.delete(peer)) return;
     if (this.lastActor === peer) this.lastActor = null;
-    if (this.peers.size) return this.pushStatus();
+    if (this.peers.size) { this.pushElsewhere(); return this.pushStatus(); }
     // Plus personne : on laisse quelques secondes (une page qui se recharge revient vite).
     this.lingerTimer = setTimeout(() => this.close(), this.hooks.lingerMs);
   }
@@ -196,6 +205,7 @@ export class Hub {
       }
       case 'status':
         state.status = { status: msg.status, contentId: msg.contentId, rank: rankOf(msg.status, msg.contentId), seq: ++this.statusSeq };
+        this.pushElsewhere();
         return this.pushStatus();
       default:
         this.lastActor = peer;
@@ -213,6 +223,8 @@ export class Hub {
       return this.detachAndClose(peer);
     }
     state.joined = true;
+    state.client = msg.client;
+    this.pushElsewhere();
     // Un seul pseudo par place : celui qui a été choisi en dernier explicitement (✎ sur le
     // site), sinon celui de la place. Les onglets ne se le disputent jamais : seul un
     // renommage explicite le change, une fois.
@@ -260,6 +272,35 @@ export class Hub {
     this.send(out);
   }
 
+  /**
+   * Tells each site page of the seat whether a platform tab plays the room's video (a
+   * running player, on the room's content).
+   */
+  private pushElsewhere(): void {
+    const roomKey = this.welcome ? sourceKey(this.welcome.room.source) : null;
+    for (const [peer, state] of this.peers) {
+      if (!state.joined || state.client !== 'web') continue;
+      let playing: string | null = null;
+      for (const [other, o] of this.peers) {
+        if (other !== peer && o.client === 'extension' && o.status?.rank === 2 && roomKey && o.status.contentId === roomKey) playing = roomKey;
+      }
+      if (state.elsewhere === playing || (state.elsewhere === undefined && playing === null)) continue;
+      state.elsewhere = playing;
+      peer.post({ t: 'elsewhere', contentId: playing });
+    }
+  }
+
+  /** « Revenir au lecteur du site »: the platform tabs that play something hand the seat back. */
+  takeover(peer: HubPeer): void {
+    if (this.peers.get(peer)?.client !== 'web') return;
+    const handedBack = JSON.stringify({ t: 'error', code: 'replaced', message: 'Lecture reprise sur le site Mellon.' } satisfies ServerMessage);
+    for (const [other, o] of [...this.peers]) {
+      if (other === peer || o.client !== 'extension' || !o.status?.contentId) continue;
+      other.post({ t: 'msg', data: handedBack });
+      this.detachAndClose(other);
+    }
+  }
+
   private send(data: string): void {
     if (this.opened && this.ws.readyState === OPEN) this.ws.send(data);
   }
@@ -280,12 +321,14 @@ export class Hub {
         this.welcome = { you: msg.you, room: msg.room, chat: [...msg.chat] };
         this.sentStatus = '';
         this.broadcast(data);
+        this.pushElsewhere();
         this.pushStatus();
         this.hooks.onChange();
         return;
       case 'room':
         if (this.welcome) this.welcome.room = msg.room;
-        return this.broadcast(data);
+        this.broadcast(data);
+        return this.pushElsewhere();
       case 'chat':
         if (this.welcome) {
           this.welcome.chat.push(msg.msg);

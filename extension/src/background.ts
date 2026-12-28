@@ -165,6 +165,8 @@ function relay(port: Port): void {
       hub.attach(peer, m.rename ? cleanName(m.rename) : undefined);
     } else if (m.t === 'send') {
       hub?.fromPeer(peer, m.data);
+    } else if (m.t === 'takeover') {
+      hub?.takeover(peer);
     }
   });
   port.onDisconnect.addListener(() => hub?.detach(peer));

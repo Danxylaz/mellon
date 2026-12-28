@@ -59,3 +59,14 @@ export async function pressBar(page: Page, name: string): Promise<void> {
   await page.getByTestId('player').hover();
   await page.getByRole('button', { name, exact: true }).click();
 }
+
+/**
+ * Plays the extension's bridge, which marks <html> before the page's scripts run. An init
+ * script may run before <html> exists: mark it again once parsing ends, which is still
+ * before the page's module scripts.
+ */
+export const markInstalled = (version: string): string => `
+  const mark = () => { if (document.documentElement) document.documentElement.dataset.mellonExtension = ${JSON.stringify(version)}; };
+  mark();
+  document.addEventListener('readystatechange', mark, { once: true });
+`;

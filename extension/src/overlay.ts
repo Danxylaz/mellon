@@ -3,7 +3,9 @@
  *
  * Isolation :
  *  - Shadow DOM fermé : les styles de Netflix ne touchent pas le panneau, et la page
- *    ne peut pas lire son contenu (attachShadow({ mode: 'closed' })).
+ *    ne peut pas lire son contenu (attachShadow({ mode: 'closed' })). Open only in the
+ *    e2e test build, see SHADOW_MODE.
+ *  - Collapsed panel: a round button that fades out after 3 s without activity (autoHide).
  *  - Clavier : Netflix réagit aux touches (Espace = pause, F = plein écran…). Quand on
  *    tape dans le chat, on arrête la propagation des événements clavier dès la phase
  *    de capture sur window, avant que la page ne les voie. stopPropagation n'annule pas
@@ -96,6 +98,52 @@ function iconButton(cls: string, label: string, paths: readonly string[], attrs:
   return b;
 }
 
+/** Closed shadow DOM, except in the e2e test build (Playwright only reaches open ones). */
+export const SHADOW_MODE: ShadowRootMode = process.env.MELLON_SHADOW === 'open' ? 'open' : 'closed';
+
+/** Inactivity (ms) before the round button fades out, like the site's player bar. */
+export const IDLE_MS = 3000;
+
+/**
+ * The round button (collapsed panel) behaves like a player's controls: it appears when
+ * the mouse moves, the screen is touched or a key is pressed, and fades out after IDLE_MS
+ * without activity. It stays while the pointer is on it or while it has focus. Our own
+ * timer: never tied to how each platform hides its controls. Hidden = the data-idle
+ * attribute (see overlay.css: a fade, or gone at once with prefers-reduced-motion).
+ *
+ * Returns { wake, destroy }: wake() shows it and restarts the timer (panel just
+ * collapsed, message received while collapsed).
+ */
+export function autoHide(button: HTMLElement): { wake: () => void; destroy: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let hovered = false;
+  let focused = false;
+  const hide = () => { if (!hovered && !focused) button.setAttribute('data-idle', ''); };
+  const wake = () => {
+    button.removeAttribute('data-idle');
+    clearTimeout(timer);
+    timer = setTimeout(hide, IDLE_MS);
+  };
+  const types = ['pointermove', 'pointerdown', 'touchstart', 'keydown'] as const;
+  for (const type of types) window.addEventListener(type, wake, { capture: true, passive: true });
+  const enter = () => { hovered = true; wake(); };
+  const leave = () => { hovered = false; wake(); };
+  const focusIn = () => { focused = true; wake(); };
+  const focusOut = () => { focused = false; wake(); };
+  button.addEventListener('pointerenter', enter);
+  button.addEventListener('pointerleave', leave);
+  button.addEventListener('focus', focusIn);
+  button.addEventListener('blur', focusOut);
+  wake();
+  return {
+    wake,
+    destroy: () => {
+      clearTimeout(timer);
+      for (const type of types) window.removeEventListener(type, wake, { capture: true });
+    },
+  };
+}
+
 /** Dans l'élément plein écran s'il y en a un (et si on peut y ajouter un enfant), sinon dans la page. */
 export function placeHost(host: HTMLElement): void {
   const fs = document.fullscreenElement;
@@ -134,10 +182,11 @@ export class Overlay {
   private noticeSig = '';
   private noticeView: Notice[] = [];
   private readonly cleanup: (() => void)[] = [];
+  private readonly tabIdle: { wake: () => void; destroy: () => void };
 
   constructor(opts: { roomCode: string; roomUrl: string; onChat: (text: string) => void; onRename: (name: string) => void; onLeave: () => void }) {
     this.host.setAttribute('data-mellon', '');
-    this.root = this.host.attachShadow({ mode: 'closed' });
+    this.root = this.host.attachShadow({ mode: SHADOW_MODE });
     const style = document.createElement('style');
     style.textContent = css;
 
@@ -194,6 +243,8 @@ export class Overlay {
     this.tab.append(logoMark(), h('span', { class: 'badge', hidden: true }));
     this.tab.hidden = true;
     this.root.append(style, this.panel, this.tab);
+    this.tabIdle = autoHide(this.tab);
+    this.cleanup.push(() => this.tabIdle.destroy());
 
     this.place();
     this.isolateKeyboard();
@@ -210,6 +261,7 @@ export class Overlay {
     this.collapsed = c;
     this.panel.hidden = c;
     this.tab.hidden = !c;
+    if (c) this.tabIdle.wake();
     if (!c) {
       this.unread = 0;
       this.updateBadge();
@@ -303,7 +355,11 @@ export class Overlay {
     }
     while (this.messages.childElementCount > 200) this.messages.firstElementChild?.remove();
     if (atBottom || msg.from === this.you) this.messages.scrollTop = this.messages.scrollHeight;
-    if (live && this.collapsed && !msg.system) { this.unread++; this.updateBadge(); }
+    if (live && this.collapsed && !msg.system) {
+      this.unread++;
+      this.updateBadge();
+      this.tabIdle.wake(); // show the unread badge
+    }
   }
 
   /** Petit message éphémère (« Seul l'hôte contrôle la lecture »). */
