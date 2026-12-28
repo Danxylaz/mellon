@@ -71,7 +71,7 @@ window.addEventListener('message', (e: MessageEvent<SiteMsg & { source?: string 
       sockets.delete(m.id);
       return;
     case 'hub-takeover':
-      try { sockets.get(m.id)?.postMessage({ t: 'takeover' } satisfies WsUp); } catch { /* port fermé */ }
+      try { sockets.get(m.id)?.postMessage({ t: 'takeover' } satisfies WsUp); } catch { /* port closed */ }
       return;
     case 'hub-probe':
       // Le site vérifie qu'on est toujours là (voir ExtensionSocket). Seulement si le port vit.

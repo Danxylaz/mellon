@@ -31,9 +31,9 @@ test('versions de l’extension', async () => {
   assert.ok(!isOutdated('0.3.0', '0.2.9'));
 });
 
-test('YouTube : même identifiant que le lecteur du site, quel que soit le lien', () => {
+test('YouTube: same content id as the site player, whatever the link', () => {
   const id = 'dQw4w9WgXcQ';
-  // Pages que l'extension voit dans l'onglet (youtu.be/… redirige vers watch?v=…).
+  // Pages the extension sees in the tab (youtu.be/… redirects to watch?v=…).
   for (const url of [
     `https://www.youtube.com/watch?v=${id}`,
     `https://www.youtube.com/watch?v=${id}&t=42s`,
@@ -41,11 +41,11 @@ test('YouTube : même identifiant que le lecteur du site, quel que soit le lien'
     `https://www.youtube.com/watch?app=desktop&v=${id}`,
     `https://m.youtube.com/watch?v=${id}`,
   ]) assert.equal(contentIdFromUrl('youtube', url), `youtube:${id}`, url);
-  // Liens collés sur le site pour créer le salon : même ID, donc même contenu.
+  // Links pasted on the site to create the room: same id, so same content.
   for (const link of [`https://youtu.be/${id}?t=90`, `https://www.youtube.com/watch?v=${id}&t=1m30s`, `youtube.com/watch?v=${id}`]) {
     assert.equal(`youtube:${parseYouTube(link)?.id}`, `youtube:${id}`, link);
   }
-  // Pas une page de lecture : ni Shorts (pas pour l'instant), ni accueil, ni chaîne, ni intégration.
+  // Not a watch page: no Shorts (not yet), home page, channel or embed.
   for (const url of [
     `https://www.youtube.com/shorts/${id}`,
     'https://www.youtube.com/',

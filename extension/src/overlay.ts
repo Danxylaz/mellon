@@ -3,9 +3,9 @@
  *
  * Isolation :
  *  - Shadow DOM fermé : les styles de Netflix ne touchent pas le panneau, et la page
- *    ne peut pas lire son contenu (attachShadow({ mode: 'closed' }) ; ouvert seulement
- *    dans le build des tests e2e, voir SHADOW_MODE).
- *  - Panneau réduit : un bouton rond qui disparaît après 3 s d'inactivité (autoHide).
+ *    ne peut pas lire son contenu (attachShadow({ mode: 'closed' })). Open only in the
+ *    e2e test build, see SHADOW_MODE.
+ *  - Collapsed panel: a round button that fades out after 3 s without activity (autoHide).
  *  - Clavier : Netflix réagit aux touches (Espace = pause, F = plein écran…). Quand on
  *    tape dans le chat, on arrête la propagation des événements clavier dès la phase
  *    de capture sur window, avant que la page ne les voie. stopPropagation n'annule pas
@@ -98,22 +98,21 @@ function iconButton(cls: string, label: string, paths: readonly string[], attrs:
   return b;
 }
 
-/** Shadow DOM fermé, sauf dans le build des tests e2e (Playwright ne traverse que les ouverts). */
+/** Closed shadow DOM, except in the e2e test build (Playwright only reaches open ones). */
 export const SHADOW_MODE: ShadowRootMode = process.env.MELLON_SHADOW === 'open' ? 'open' : 'closed';
 
-/** Inactivité (ms) avant que le bouton rond disparaisse, comme la barre du lecteur du site. */
+/** Inactivity (ms) before the round button fades out, like the site's player bar. */
 export const IDLE_MS = 3000;
 
 /**
- * Le bouton rond (panneau réduit) se comporte comme les contrôles d'un lecteur : il
- * apparaît dès qu'on bouge la souris, touche l'écran ou appuie sur une touche, et
- * disparaît en fondu après IDLE_MS d'inactivité. Il reste affiché tant que la souris est
- * dessus ou qu'il a le focus. Notre propre minuteur : on ne dépend pas de la façon dont
- * chaque plateforme cache ses contrôles. Masqué = attribut data-idle (voir overlay.css :
- * fondu, ou disparition immédiate avec prefers-reduced-motion).
+ * The round button (collapsed panel) behaves like a player's controls: it appears when
+ * the mouse moves, the screen is touched or a key is pressed, and fades out after IDLE_MS
+ * without activity. It stays while the pointer is on it or while it has focus. Our own
+ * timer: never tied to how each platform hides its controls. Hidden = the data-idle
+ * attribute (see overlay.css: a fade, or gone at once with prefers-reduced-motion).
  *
- * Rend { wake, destroy } : wake() le montre et relance le minuteur (panneau qu'on vient
- * de réduire, message arrivé pendant que le panneau est réduit).
+ * Returns { wake, destroy }: wake() shows it and restarts the timer (panel just
+ * collapsed, message received while collapsed).
  */
 export function autoHide(button: HTMLElement): { wake: () => void; destroy: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -359,7 +358,7 @@ export class Overlay {
     if (live && this.collapsed && !msg.system) {
       this.unread++;
       this.updateBadge();
-      this.tabIdle.wake(); // on montre la pastille du message non lu
+      this.tabIdle.wake(); // show the unread badge
     }
   }
 

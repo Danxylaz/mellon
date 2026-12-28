@@ -79,7 +79,7 @@ export class ExtensionSocket implements SocketLike {
   onopen: (() => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
-  /** Un autre onglet de la place (YouTube…) lit la vidéo du salon : son identifiant, sinon null. */
+  /** Another tab of the seat (YouTube…) plays the room's video: its content id, else null. */
   onelsewhere: ((contentId: string | null) => void) | null = null;
   private readonly id = newId();
   private readonly stop: () => void;
@@ -126,7 +126,7 @@ export class ExtensionSocket implements SocketLike {
 
   send(data: string): void { if (this.readyState === 1) post({ type: 'hub-send', id: this.id, data }); }
 
-  /** « Revenir au lecteur du site » : les onglets de plateforme de la place lâchent la vidéo. */
+  /** « Revenir au lecteur du site »: the seat's platform tabs let go of the video. */
   takeover(): void { if (this.readyState === 1) post({ type: 'hub-takeover', id: this.id }); }
 
   close(): void {

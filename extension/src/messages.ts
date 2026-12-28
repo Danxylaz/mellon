@@ -96,14 +96,14 @@ export type WsUp =
   /** `rename` : pseudo que l'onglet vient de choisir (bouton ✎ du site), qui remplace celui de la place. */
   | { t: 'open'; url: string; room: string; clientId: string; rename?: string }
   | { t: 'send'; data: string }
-  /** Depuis le site : « Revenir au lecteur du site », les onglets de plateforme de la place lâchent la vidéo. */
+  /** From the site, « Revenir au lecteur du site »: the seat's platform tabs let go of the video. */
   | { t: 'takeover' };
 export type WsDown =
   | { t: 'open' }
   | { t: 'msg'; data: string }
   | { t: 'close' }
   /**
-   * Vers le site seulement : un autre onglet de la même place (YouTube…) lit la vidéo du
-   * salon (`contentId`), ou plus personne (null). Le site retire alors son propre lecteur.
+   * To the site only: another tab of the same seat (YouTube…) plays the room's video
+   * (`contentId`), or none does anymore (null). The site then removes its own player.
    */
   | { t: 'elsewhere'; contentId: string | null };

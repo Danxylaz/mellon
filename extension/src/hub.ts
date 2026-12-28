@@ -17,11 +17,11 @@
  *  - status : on envoie celui de l'onglet qui a vraiment un lecteur (« prêt » bat
  *    « chargement ») — le site affiche « regardez sur Netflix » et n'a pas de lecteur ;
  *  - notice (« seul l'hôte contrôle… ») : à l'onglet qui a agi, pas à tous ;
- *  - un seul lecteur par place : quand un onglet de plateforme lit la vidéo du salon
- *    (YouTube ouvert depuis le salon), on le dit aux pages du site (« elsewhere »), qui
- *    retirent leur lecteur intégré (pas de son en double). « Revenir au lecteur du site »
- *    (takeover) fait l'inverse : les onglets de plateforme rendent la place, comme si elle
- *    avait été reprise ailleurs, et peuvent la « Reprendre ici ».
+ *  - one player per seat: when a platform tab plays the room's video (YouTube opened
+ *    from the room), the site's pages are told (« elsewhere ») and remove their embedded
+ *    player (no double sound). « Revenir au lecteur du site » (takeover) does the
+ *    opposite: the platform tabs hand the seat back, as if it had been taken elsewhere,
+ *    and can « Reprendre ici ».
  *
  * Aucune API d'extension ici (testable dans Node, voir test/hub.test.ts).
  */
@@ -47,9 +47,9 @@ interface PeerState {
   /** Nouveau pseudo choisi explicitement (bouton ✎ du site), à appliquer à son hello. */
   rename?: string;
   status: { status: MemberStatus; contentId: string | null; rank: number; seq: number } | null;
-  /** Le site ou un onglet de plateforme (d'après son hello). */
+  /** The site or a platform tab (from its hello). */
   client?: ClientKind;
-  /** Dernier « elsewhere » envoyé à cette page du site. */
+  /** Last « elsewhere » sent to this site page. */
   elsewhere?: string | null;
 }
 
@@ -273,8 +273,8 @@ export class Hub {
   }
 
   /**
-   * Prévient chaque page du site de la place si un onglet de plateforme lit la vidéo du
-   * salon (lecteur qui tourne, même contenu que le salon).
+   * Tells each site page of the seat whether a platform tab plays the room's video (a
+   * running player, on the room's content).
    */
   private pushElsewhere(): void {
     const roomKey = this.welcome ? sourceKey(this.welcome.room.source) : null;
@@ -290,7 +290,7 @@ export class Hub {
     }
   }
 
-  /** « Revenir au lecteur du site » : les onglets de plateforme qui lisent quelque chose rendent la place. */
+  /** « Revenir au lecteur du site »: the platform tabs that play something hand the seat back. */
   takeover(peer: HubPeer): void {
     if (this.peers.get(peer)?.client !== 'web') return;
     const handedBack = JSON.stringify({ t: 'error', code: 'replaced', message: 'Lecture reprise sur le site Mellon.' } satisfies ServerMessage);

@@ -116,11 +116,11 @@ export class PlatformPlayer extends Html5Player {
     if (this.isAd) this.adTimer = setInterval(() => this.checkAd(), 500);
   }
 
-  /** Signale le début ou la fin d'une pub ; rend true pendant une pub. */
+  /** Reports the start or end of an ad; returns true during an ad. */
   private checkAd(): boolean {
     if (!this.isAd) return false;
     let now = false;
-    try { now = this.isAd(); } catch { /* sélecteur cassé : on ignore */ }
+    try { now = this.isAd(); } catch { /* broken selector: ignore */ }
     if (now !== this.inAd) {
       this.inAd = now;
       super.emit({ type: 'ad', active: now });
@@ -129,9 +129,9 @@ export class PlatformPlayer extends Html5Player {
   }
 
   /**
-   * Les événements de la vidéo sont vérifiés au moment même : une pub qui démarre dans la
-   * même balise <video> (YouTube) ne doit pas passer pour une pause ou un saut de l'hôte,
-   * même avant le prochain tour du minuteur.
+   * Video events are checked as they happen: an ad starting in the same <video> element
+   * (YouTube) must not pass for a pause or a seek by the host, even before the timer's
+   * next round.
    */
   protected override emit(e: PlayerEvent): void {
     if (e.type !== 'ad' && this.checkAd()) return;

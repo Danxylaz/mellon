@@ -89,10 +89,9 @@ function start(adapter: Adapter): void {
   connect();
 
   // ---- pas de salon dans cet onglet : panneau « créer / rejoindre » (lobby.ts)
-  // YouTube, où l'on regarde surtout seul : panneau réduit (bouton rond) à chaque arrivée
-  // sur une vidéo, et jamais de rattachement automatique à la place ouverte ailleurs. On
-  // rejoint depuis le salon (« Ouvrir sur YouTube et synchroniser ») ou par « Synchroniser
-  // cet onglet » dans le panneau.
+  // YouTube, mostly watched alone: the panel starts collapsed (round button) on every
+  // video, and the tab never joins the seat open elsewhere on its own. It joins from the
+  // room (« Ouvrir sur YouTube et synchroniser ») or with « Synchroniser cet onglet ».
   const quiet = adapter.kind === 'youtube';
   let lobby: Lobby | null = null;
   let lobbyAsking = false;
@@ -113,7 +112,7 @@ function start(adapter: Adapter): void {
       await request({ t: 'join', ...parsed, name });
     },
     rejoin: async (x) => { await request({ t: 'join', server: x.server, room: x.room, name: x.name }); },
-    // YouTube : toujours réduit à l'arrivée, sans toucher au réglage des autres plateformes.
+    // YouTube: always collapsed on arrival, without touching the other platforms' setting.
     collapse: (collapsed) => { if (!quiet) void ext.storage.local.set({ lobbyCollapsed: collapsed }).catch(() => {}); },
   };
   const closeLobby = () => { lobby?.destroy(); lobby = null; };
@@ -127,7 +126,7 @@ function start(adapter: Adapter): void {
     // Pas de vidéo pendant quelques secondes (retour au catalogue) : on range le panneau.
     noVideoTicks = video ? 0 : noVideoTicks + 1;
     if (noVideoTicks >= 3) return closeLobby();
-    // YouTube : une autre vidéo (même sans rechargement) est une nouvelle arrivée, panneau réduit.
+    // YouTube: another video (even without a reload) is a new arrival, collapsed again.
     const cid = adapter.contentId(tabUrl);
     if (quiet && cid !== lobbyCid) closeLobby();
     lobbyCid = cid;
@@ -250,7 +249,7 @@ class Session {
     this.client.on('fatal', (message, code) => {
       this.fatal = { message, code };
       this.engine.detach();
-      // Place reprise ailleurs (le site, « Revenir au lecteur du site ») : on se tait ici.
+      // Seat taken over elsewhere (the site's « Revenir au lecteur du site »): go quiet here.
       if (code === 'replaced') this.player?.pause();
       this.render();
     });

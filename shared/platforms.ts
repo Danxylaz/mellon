@@ -11,9 +11,9 @@
 import type { MediaSource, SourceKind } from './protocol.ts';
 
 /**
- * Sites reconnus par leur adresse. YouTube en fait partie pour l'extension (regarder sur
- * youtube.com, voir extension/src/adapters/youtube.ts) ; le site, lui, joue YouTube dans
- * son propre lecteur et lit les liens YouTube avec web/src/youtube-url.ts.
+ * Sites recognized by their address. YouTube is one for the extension (watching on
+ * youtube.com, see extension/src/adapters/youtube.ts); the site plays YouTube in its own
+ * player and reads YouTube links with web/src/youtube-url.ts.
  */
 export type PlatformKind = Extract<SourceKind, 'netflix' | 'prime' | 'crunchyroll' | 'disney' | 'youtube'>;
 
@@ -64,8 +64,8 @@ const RULES: Rule[] = [
     id: (u) => first(/\/(?:video|play)\/([A-Za-z0-9-]+)/, u.pathname),
   },
   {
-    // https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42&list=…  → l'ID seul, comme le lecteur
-    // du site (youtu.be/ID redirige vers cette page). Pas les Shorts, ni l'accueil.
+    // https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42&list=…  → the id alone, like the
+    // site's player (youtu.be/ID redirects to this page). No Shorts, no home page.
     kind: 'youtube',
     host: /^(www\.|m\.)?youtube\.com$/,
     id: (u) => {

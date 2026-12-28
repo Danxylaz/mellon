@@ -467,7 +467,7 @@ describe('hub : une place partagée par plusieurs onglets', () => {
     h2.hub.close(); other.close();
   });
 
-  test('un seul lecteur par place : le site s’efface devant l’onglet YouTube, et reprend la main', async () => {
+  test('one player per seat: the site makes way for the YouTube tab, and takes over again', async () => {
     const { code } = await createRoom('all');
     const { hub } = makeHub(code);
     const site = new FakePeer(hub);
@@ -478,32 +478,32 @@ describe('hub : une place partagée par plusieurs onglets', () => {
     site.send({ t: 'source', source: { kind: 'youtube', id: 'dQw4w9WgXcQ' } });
     await site.waitMsg((m) => m.t === 'room' && m.cause === 'source');
 
-    // L'onglet charge (pas encore de lecteur prêt) : le site garde le sien.
+    // The tab is loading (no ready player yet): the site keeps its own.
     tab.send({ t: 'status', status: 'loading', contentId: key });
     await sleep(50);
-    assert.ok(!site.downs.some((m) => m.t === 'elsewhere' && m.contentId), 'pas encore');
-    // L'onglet lit la vidéo du salon : on prévient le site, jamais l'onglet lui-même.
+    assert.ok(!site.downs.some((m) => m.t === 'elsewhere' && m.contentId), 'not yet');
+    // The tab plays the room's video: the site is told, never the tab itself.
     tab.send({ t: 'status', status: 'ready', contentId: key });
     await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === key);
     assert.ok(!tab.downs.some((m) => m.t === 'elsewhere'));
 
-    // Une autre vidéo dans l'onglet (pas celle du salon) : le site reprend son lecteur.
+    // Another video in the tab (not the room's): the site gets its player back.
     const from = site.downs.length;
     tab.send({ t: 'status', status: 'ready', contentId: 'youtube:AAAAAAAAAAA' });
     await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === null, from);
     tab.send({ t: 'status', status: 'ready', contentId: key });
     await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === key, from);
 
-    // « Revenir au lecteur du site » : l'onglet rend la place (comme reprise ailleurs).
+    // « Revenir au lecteur du site »: the tab hands the seat back (as if taken elsewhere).
     const fromTab = tab.msgs.length;
     hub.takeover(site);
     const err = await tab.waitMsg((m) => m.t === 'error', fromTab);
     assert.equal(err.t === 'error' && err.code, 'replaced');
-    assert.ok(tab.closed >= 1, 'port de l’onglet fermé');
-    assert.equal(site.closed, 0, 'le site reste connecté');
+    assert.ok(tab.closed >= 1, 'tab port closed');
+    assert.equal(site.closed, 0, 'the site stays connected');
     await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === null, site.downs.length - 1);
 
-    // Un onglet de plateforme ne peut pas évincer les autres.
+    // A platform tab cannot push the others out.
     const tab2 = new FakePeer(hub);
     await tab2.join('Arwen', 'extension');
     tab2.send({ t: 'status', status: 'ready', contentId: key });
