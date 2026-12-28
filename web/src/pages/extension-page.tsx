@@ -198,6 +198,12 @@ export function ExtensionPage() {
             sans adaptateur dédié, l’icône propose d’« activer » Mellon sur la page (l’accès est demandé pour ce site
             uniquement).
           </p>
+          <p className="text-body-sm text-muted-foreground">
+            YouTube se regarde directement dans le salon. Si une vidéo refuse le lecteur du salon (ou demande d’être
+            connecté), <strong>« Ouvrir sur YouTube et synchroniser »</strong> l’ouvre sur youtube.com, synchronisée de
+            la même façon. Sur YouTube, le panneau Mellon reste discret : un bouton rond, qui ne rejoint un salon que si
+            tu le demandes.
+          </p>
         </Section>
 
         <Section title="Vie privée">
