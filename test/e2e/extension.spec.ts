@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoHorizontalScroll, open } from './helpers.ts';
+import { expectNoHorizontalScroll, markInstalled, open } from './helpers.ts';
 
 test('extension page', async ({ page }) => {
   await open(page, '/extension');
@@ -14,17 +14,6 @@ test('extension page', async ({ page }) => {
   await page.getByText(/^Dernière version/).evaluate((p) => (p.textContent = 'Dernière version : 1.2.3'));
   await expect(page).toHaveScreenshot('extension.png', { fullPage: true });
 });
-
-/**
- * Plays the extension's bridge, which marks <html> before the page's scripts run. An init
- * script may run before <html> exists: mark it again once parsing ends, which is still
- * before the page's module scripts.
- */
-const markInstalled = (version: string) => `
-  const mark = () => { if (document.documentElement) document.documentElement.dataset.mellonExtension = ${JSON.stringify(version)}; };
-  mark();
-  document.addEventListener('readystatechange', mark, { once: true });
-`;
 
 test('extension installed and up to date', async ({ page }) => {
   const latest = (await (await page.request.get('/api/extension')).json()) as { version: string };

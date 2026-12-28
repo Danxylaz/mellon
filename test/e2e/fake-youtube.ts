@@ -16,11 +16,14 @@ import type { Page } from '@playwright/test';
 function fakeYouTubeApi(): void {
   const S = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
   const DURATION = 600;
+  /** Same as EMBED_REFUSED_ID below (this function runs in the page: no closures). */
+  const REFUSED_ID = 'NoEmbed150x';
 
   type Events = {
     onReady?: () => void;
     onStateChange?: (e: { data: number }) => void;
     onPlaybackRateChange?: () => void;
+    onError?: (e: { data: number }) => void;
   };
 
   class FakePlayer {
@@ -52,6 +55,11 @@ function fakeYouTubeApi(): void {
       });
       screen.textContent = 'Lecteur YouTube factice';
       el.replaceWith(screen);
+      // REFUSED_ID: a video that refuses the embedded player, like YouTube's error 150.
+      if (opts.videoId === REFUSED_ID) {
+        setTimeout(() => this.events.onError?.({ data: 150 }), 0);
+        return;
+      }
       setTimeout(() => {
         this.setState(S.CUED);
         this.events.onReady?.();
@@ -111,13 +119,19 @@ function fakeYouTubeApi(): void {
   w.onYouTubeIframeAPIReady?.();
 }
 
+/** The fake API as a script, for https://www.youtube.com/iframe_api. */
+export const fakeYouTubeScript = (): string => `(${fakeYouTubeApi.toString()})();`;
+
+/** A video id the fake player refuses with error 150 (embedding disabled, age restriction…). */
+export const EMBED_REFUSED_ID = 'NoEmbed150x';
+
 export async function installFakeYouTube(page: Page): Promise<void> {
   // The test server is on localhost (playwright.config.ts).
   await page.route(
     (url) => url.hostname !== 'localhost',
     (route) => {
       if (route.request().url().startsWith('https://www.youtube.com/iframe_api')) {
-        return route.fulfill({ contentType: 'text/javascript', body: `(${fakeYouTubeApi.toString()})();` });
+        return route.fulfill({ contentType: 'text/javascript', body: fakeYouTubeScript() });
       }
       return route.abort();
     },
