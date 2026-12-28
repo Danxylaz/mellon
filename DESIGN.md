@@ -211,7 +211,7 @@ No drop shadows. Depth comes from background steps (`background` < `surface` < `
 
 ## Motion & Micro-interaction
 
-Subtle, short animations (`motion.fast` for hovers, `motion.base` for panels and new messages appearing). Hover on gold buttons: `primary-hover`. Respect `prefers-reduced-motion`. Nothing moves over the video during playback, except the control bar, which fades out after 3 s of inactivity.
+Subtle, short animations (`motion.fast` for hovers, `motion.base` for panels and new messages appearing). Hover on gold buttons: `primary-hover`. Respect `prefers-reduced-motion`. Nothing moves over the video during playback, except the control bar, which fades out after 3 s of inactivity, and the extension's round button, which does the same (see Components › Extension overlay).
 
 ## Voice & Content Strategy
 
@@ -239,7 +239,7 @@ Use **shadcn/ui** components and adapt them with the tokens above instead of bui
   - **Accessibility:** the slider is labeled "Volume" and announces a percentage ("40 %"), or "Son coupé" when muted.
   - **The volume is personal:** never synchronized with the room nor sent to the server. It is kept only in this browser (`localStorage`, `mellon.volume`) for the next visit.
 - **ScrollArea** for the message list, **Sonner** (toasts) for notifications ("Lien copié", errors).
-- **Extension overlay:** same tokens, declared as CSS variables inside its Shadow DOM. A 340px `sidebar-card` panel on the right of the video (header with logo, room code and connection dot; « Sur le canapé · N »; chat; message field), or a round 44px button with the logo when collapsed (gold unread badge). The popup uses the same tokens. Inter and Outfit when installed, otherwise the system font.
+- **Extension overlay:** same tokens, declared as CSS variables inside its Shadow DOM. A 340px `sidebar-card` panel on the right of the video (header with logo, room code and connection dot; « Sur le canapé · N »; chat; message field), or a round 44px button with the logo when collapsed (gold unread badge). The round button behaves like a player's controls, on every platform and in fullscreen: it appears when the mouse moves, the screen is touched or a key is pressed, and fades out (`motion.base`) after 3 s without activity, on its own timer (never tied to how the platform hides its controls). It stays while the pointer is on it, while it has keyboard focus, and while the panel is open; an unread message shows it again. With `prefers-reduced-motion`, it disappears without fading. The popup uses the same tokens. Inter and Outfit when installed, otherwise the system font.
 
 ## Do's and Don'ts
 

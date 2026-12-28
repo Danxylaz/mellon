@@ -19,7 +19,7 @@ test.beforeAll(async () => {
     write: false,
     format: 'iife',
     loader: { '.css': 'text' },
-    define: { 'process.env.MELLON_SERVER': '"https://mellon.example"' },
+    define: { 'process.env.MELLON_SERVER': '"https://mellon.example"', 'process.env.MELLON_SHADOW': '"closed"' },
   });
   harness = out.outputFiles[0]!.text;
 });
