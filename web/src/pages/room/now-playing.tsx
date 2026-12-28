@@ -129,6 +129,8 @@ export function NowPlaying() {
   const onSite = source.kind === 'youtube' || source.kind === 'file';
   // Played in a YouTube tab of our seat: that tab shows the sync state, not this page.
   const elsewhere = state.playingElsewhere !== null && state.playingElsewhere === `${source.kind}:${source.id}`;
+  // The video refuses the site's player: its panel says so and offers YouTube.
+  const refused = state.embedRefused;
   const title = source.title || reading?.title || (source.kind === 'file' ? source.id : sourceLabel(source));
   // « YouTube · lancé par Léa »; without a title, the platform name is already the title.
   const label = sourceLabel(source);
@@ -141,8 +143,8 @@ export function NowPlaying() {
         {meta && <p className="text-body-sm text-muted-foreground">{meta}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        {onSite && !elsewhere && <SyncPill reading={reading} />}
-        {source.kind === 'youtube' && !elsewhere && <OpenOnYouTubeButton source={source} />}
+        {onSite && !elsewhere && !refused && <SyncPill reading={reading} />}
+        {source.kind === 'youtube' && !elsewhere && !refused && <OpenOnYouTubeButton source={source} />}
         {canControl && <ChangeSourceButton />}
       </div>
     </div>

@@ -46,6 +46,8 @@ export interface RoomSessionState {
    * content id. The page then shows a panel instead of its own player (no double sound).
    */
   playingElsewhere: string | null;
+  /** The site's YouTube player refuses the current video (see YouTubeError.embedRefused). */
+  embedRefused: boolean;
 }
 
 const sourceKey = (s: MediaSource | null) => (s ? `${s.kind}:${s.id}` : null);
@@ -100,6 +102,7 @@ export class RoomSession {
       sourceBy: null,
       end: null,
       playingElsewhere: null,
+      embedRefused: false,
     };
 
     const c = this.client;
@@ -150,6 +153,7 @@ export class RoomSession {
     if (cause === 'source') {
       // The server reset playback for the new video, even if it is the same one: rebuild.
       patch.sourceVersion = this.state.sourceVersion + 1;
+      patch.embedRefused = false;
       patch.sourceBy = room.members.find((m) => m.id === by)?.name ?? null;
       const key = sourceKey(room.source);
       if (by === this.client.you && this.pendingStart?.key === key) this.client.control('seek', this.pendingStart.seconds);
@@ -178,6 +182,11 @@ export class RoomSession {
   setSource(source: MediaSource, startSeconds?: number): void {
     this.pendingStart = startSeconds ? { key: sourceKey(source)!, seconds: startSeconds } : null;
     this.client.setSource(source);
+  }
+
+  /** The site's player says whether YouTube refuses the current video here. */
+  setEmbedRefused(embedRefused: boolean): void {
+    if (embedRefused !== this.state.embedRefused) this.set({ embedRefused });
   }
 
   /** « Revenir au lecteur du site »: the platform tabs of our seat let go of the video. */

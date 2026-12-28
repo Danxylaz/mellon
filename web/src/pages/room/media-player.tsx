@@ -35,8 +35,6 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [player, setPlayer] = useState<SitePlayer | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // YouTube refuses to play this video here: a panel offers youtube.com instead.
-  const [refused, setRefused] = useState(false);
   // 'native': the Fullscreen API. 'window': our CSS fallback, the block covers the whole
   // window (iPhone: Safari only allows fullscreen on a <video>, not on a page element).
   const [fullscreenMode, setFullscreenMode] = useState<'off' | 'native' | 'window'>('off');
@@ -63,7 +61,7 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
       host.replaceChildren();
       setPlayer(null);
       setError(err instanceof Error ? err.message : String(err));
-      setRefused(err instanceof YouTubeError && err.embedRefused);
+      session.setEmbedRefused(err instanceof YouTubeError && err.embedRefused);
     };
 
     void (async () => {
@@ -191,7 +189,8 @@ export function MediaPlayer({ source }: { source: MediaSource }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [player, toggleFullscreen, wake]);
 
-  if (refused) {
+  // YouTube refuses to play this video here: a panel offers youtube.com instead.
+  if (youtube && error && state.embedRefused) {
     // An empty host stays mounted (hidden): nothing else may take the ref meanwhile.
     return (
       <>

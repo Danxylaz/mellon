@@ -35,13 +35,14 @@ export function YouTubeRefused({ source }: { source: MediaSource }) {
   return (
     <StagePanel>
       <TriangleAlert aria-hidden="true" className="size-10 text-decorative" />
-      <h2 role="alert" className="font-display text-title text-balance">
-        YouTube ne permet pas de lire cette vidéo ici
-      </h2>
-      <p className="text-body-sm text-balance text-muted-foreground">
-        Son propriétaire a pu désactiver la lecture hors de YouTube, ou elle demande d’être connecté (restriction
-        d’âge). Avec l’extension Mellon, chacun la regarde sur YouTube, synchronisée avec le salon.
-      </p>
+      {/* Announced as it appears (the video was expected to start). */}
+      <div role="alert" className="flex flex-col items-center gap-4">
+        <h2 className="font-display text-title text-balance">YouTube ne permet pas de lire cette vidéo ici</h2>
+        <p className="text-body-sm text-balance text-muted-foreground">
+          Son propriétaire a pu désactiver la lecture hors de YouTube, ou elle demande d’être connecté (restriction
+          d’âge). Avec l’extension Mellon, chacun la regarde sur YouTube, synchronisée avec le salon.
+        </p>
+      </div>
       {canSync ? (
         <>
           <Button onClick={() => void open()}>{OPEN_LABEL}</Button>
