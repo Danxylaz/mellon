@@ -89,10 +89,16 @@ function start(adapter: Adapter): void {
   connect();
 
   // ---- pas de salon dans cet onglet : panneau « créer / rejoindre » (lobby.ts)
+  // YouTube, où l'on regarde surtout seul : panneau réduit (bouton rond) à chaque arrivée
+  // sur une vidéo, et jamais de rattachement automatique à la place ouverte ailleurs. On
+  // rejoint depuis le salon (« Ouvrir sur YouTube et synchroniser ») ou par « Synchroniser
+  // cet onglet » dans le panneau.
+  const quiet = adapter.kind === 'youtube';
   let lobby: Lobby | null = null;
   let lobbyAsking = false;
   let lobbyCheckedAt = 0;
   let noVideoTicks = 0;
+  let lobbyCid: string | null = null;
 
   const request = async <T>(m: Request): Promise<T> => {
     const r = (await ext.runtime.sendMessage(m)) as (T & { error?: string }) | undefined;
@@ -107,7 +113,8 @@ function start(adapter: Adapter): void {
       await request({ t: 'join', ...parsed, name });
     },
     rejoin: async (x) => { await request({ t: 'join', server: x.server, room: x.room, name: x.name }); },
-    collapse: (collapsed) => { void ext.storage.local.set({ lobbyCollapsed: collapsed }).catch(() => {}); },
+    // YouTube : toujours réduit à l'arrivée, sans toucher au réglage des autres plateformes.
+    collapse: (collapsed) => { if (!quiet) void ext.storage.local.set({ lobbyCollapsed: collapsed }).catch(() => {}); },
   };
   const closeLobby = () => { lobby?.destroy(); lobby = null; };
 
@@ -120,6 +127,10 @@ function start(adapter: Adapter): void {
     // Pas de vidéo pendant quelques secondes (retour au catalogue) : on range le panneau.
     noVideoTicks = video ? 0 : noVideoTicks + 1;
     if (noVideoTicks >= 3) return closeLobby();
+    // YouTube : une autre vidéo (même sans rechargement) est une nouvelle arrivée, panneau réduit.
+    const cid = adapter.contentId(tabUrl);
+    if (quiet && cid !== lobbyCid) closeLobby();
+    lobbyCid = cid;
     if (!video && !lobby) return;
     if (lobbyAsking || Date.now() - lobbyCheckedAt < 3000) return;
     lobbyAsking = true;
@@ -127,12 +138,12 @@ function start(adapter: Adapter): void {
     try {
       const st = await request<LobbyState>({ t: 'lobby' });
       if (binding || dead) return;
-      const live = st.sessions.find((x) => `${x.server}|${x.room}` !== st.left);
+      const live = quiet ? undefined : st.sessions.find((x) => `${x.server}|${x.room}` !== st.left);
       if (live) {
         await request({ t: 'join', server: live.server, room: live.room, name: live.name, auto: true });
         return; // la liaison arrive par le port « ctl »
       }
-      lobby ??= new Lobby(lobbyActions, st.collapsed);
+      lobby ??= new Lobby(lobbyActions, quiet || st.collapsed);
       lobby.render({ sessions: st.sessions, name: st.name, title: adapter.source(tabUrl, tabTitle)?.title ?? null });
     } catch { /* service worker en redémarrage : on réessaiera */ } finally {
       lobbyAsking = false;
@@ -236,7 +247,13 @@ class Session {
     this.client.on('chat', (msg) => this.overlay.addMessage(msg));
     this.client.on('notice', (msg) => this.overlay.toast(msg));
     this.client.on('connection', () => this.render());
-    this.client.on('fatal', (message, code) => { this.fatal = { message, code }; this.engine.detach(); this.render(); });
+    this.client.on('fatal', (message, code) => {
+      this.fatal = { message, code };
+      this.engine.detach();
+      // Place reprise ailleurs (le site, « Revenir au lecteur du site ») : on se tait ici.
+      if (code === 'replaced') this.player?.pause();
+      this.render();
+    });
     // Un seul pseudo partout : celui de l'extension prime sur celui de la liaison (qui
     // date de l'ouverture de l'onglet), et on suit ses changements.
     this.offNick = onNickChange((n) => this.client.rename(n.name));
@@ -509,7 +526,7 @@ class Session {
           : go,
       };
     }
-    if (s.kind === 'youtube' || s.kind === 'file') {
+    if (s.kind === 'file' || (s.kind === 'youtube' && this.adapter.kind !== 'youtube')) {
       text = `Le salon regarde « ${title} » sur le site Mellon.`;
       actions.push({ label: 'Ouvrir le salon', primary: true, href: this.roomUrl });
     } else if (s.kind !== this.adapter.kind && s.kind !== 'generic') {

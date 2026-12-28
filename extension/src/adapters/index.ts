@@ -9,8 +9,9 @@ import { disney } from './disney.ts';
 import { generic } from './generic.ts';
 import { netflix } from './netflix.ts';
 import { prime } from './prime.ts';
+import { youtube } from './youtube.ts';
 
-export const ADAPTERS: Adapter[] = [netflix, prime, crunchyroll, disney, generic];
+export const ADAPTERS: Adapter[] = [netflix, prime, crunchyroll, disney, youtube, generic];
 
 export function adapterFor(loc: Location): Adapter {
   return ADAPTERS.find((a) => a.matches(loc))!;

@@ -11,7 +11,7 @@
  * le lecteur HTML5 du site et ajoute la détection des publicités. Les exceptions
  * (Netflix) redéfinissent seulement ce qui ne marche pas.
  */
-import type { Player } from '../../../web/src/core/player.ts';
+import type { Player, PlayerEvent } from '../../../web/src/core/player.ts';
 import { Html5Player } from '../../../web/src/players/html5.ts';
 import { contentIdFromUrl, parsePlatformUrl } from '../../../shared/platforms.ts';
 import type { MediaSource, SourceKind } from '../../../shared/protocol.ts';
@@ -51,7 +51,7 @@ export function urlBased(kind: SourceKind): Pick<Adapter, 'contentId' | 'source'
 export function cleanTitle(t: string | null | undefined): string | undefined {
   const s = (t ?? '').replace(/\s+/g, ' ').trim();
   // « Netflix », « Prime Video »… seuls ne disent rien du contenu.
-  if (!s || /^(netflix|prime video|amazon\.[a-z.]+|crunchyroll|disney\+)$/i.test(s)) return undefined;
+  if (!s || /^(netflix|prime video|amazon\.[a-z.]+|crunchyroll|disney\+|youtube)$/i.test(s)) return undefined;
   return s.slice(0, 200);
 }
 
@@ -108,20 +108,34 @@ export interface PlatformOptions {
 export class PlatformPlayer extends Html5Player {
   private adTimer: ReturnType<typeof setInterval> | null = null;
   private inAd = false;
+  private readonly isAd: (() => boolean) | undefined;
 
   constructor(video: HTMLVideoElement, opts: PlatformOptions = {}) {
     super(video);
-    const isAd = opts.isAd;
-    if (isAd) {
-      this.adTimer = setInterval(() => {
-        let now = false;
-        try { now = isAd(); } catch { /* sélecteur cassé : on ignore */ }
-        if (now !== this.inAd) {
-          this.inAd = now;
-          this.emit({ type: 'ad', active: now });
-        }
-      }, 500);
+    this.isAd = opts.isAd;
+    if (this.isAd) this.adTimer = setInterval(() => this.checkAd(), 500);
+  }
+
+  /** Signale le début ou la fin d'une pub ; rend true pendant une pub. */
+  private checkAd(): boolean {
+    if (!this.isAd) return false;
+    let now = false;
+    try { now = this.isAd(); } catch { /* sélecteur cassé : on ignore */ }
+    if (now !== this.inAd) {
+      this.inAd = now;
+      super.emit({ type: 'ad', active: now });
     }
+    return now;
+  }
+
+  /**
+   * Les événements de la vidéo sont vérifiés au moment même : une pub qui démarre dans la
+   * même balise <video> (YouTube) ne doit pas passer pour une pause ou un saut de l'hôte,
+   * même avant le prochain tour du minuteur.
+   */
+  protected override emit(e: PlayerEvent): void {
+    if (e.type !== 'ad' && this.checkAd()) return;
+    super.emit(e);
   }
 
   override destroy(): void {
