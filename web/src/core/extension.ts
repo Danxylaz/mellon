@@ -8,7 +8,7 @@
  */
 import type { SocketLike } from './client.ts';
 
-type ExtMsg = { source: 'mellon-extension'; type: string; id?: string; reqId?: string; data?: string; dead?: boolean; session?: unknown };
+type ExtMsg = { source: 'mellon-extension'; type: string; id?: string; reqId?: string; data?: string; dead?: boolean; session?: unknown; contentId?: string | null };
 
 /** Le pont de l'extension est là et sait partager la connexion. */
 export const hasExtensionHub = () => document.documentElement.dataset.mellonHub === '1';
@@ -79,6 +79,8 @@ export class ExtensionSocket implements SocketLike {
   onopen: (() => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
+  /** Un autre onglet de la place (YouTube…) lit la vidéo du salon : son identifiant, sinon null. */
+  onelsewhere: ((contentId: string | null) => void) | null = null;
   private readonly id = newId();
   private readonly stop: () => void;
 
@@ -99,6 +101,7 @@ export class ExtensionSocket implements SocketLike {
       if (m.type === 'hub-alive') return;
       if (m.type === 'hub-open') { this.readyState = 1; this.onopen?.(); }
       else if (m.type === 'hub-msg') this.onmessage?.({ data: m.data });
+      else if (m.type === 'hub-elsewhere') this.onelsewhere?.(typeof m.contentId === 'string' ? m.contentId : null);
       else if (m.type === 'hub-close') { if (m.dead) onDead(); this.finish(); }
     });
     // Le pont peut aussi disparaître sans rien dire (Firefox détruit les scripts de contenu
@@ -123,6 +126,9 @@ export class ExtensionSocket implements SocketLike {
 
   send(data: string): void { if (this.readyState === 1) post({ type: 'hub-send', id: this.id, data }); }
 
+  /** « Revenir au lecteur du site » : les onglets de plateforme de la place lâchent la vidéo. */
+  takeover(): void { if (this.readyState === 1) post({ type: 'hub-takeover', id: this.id }); }
+
   close(): void {
     post({ type: 'hub-close', id: this.id });
     this.finish();
@@ -132,6 +138,7 @@ export class ExtensionSocket implements SocketLike {
     if (this.readyState === 3) return;
     this.readyState = 3; // CLOSED
     clearInterval(this.watchdog);
+    this.onelsewhere?.(null);
     this.stop();
     this.onclose?.();
   }

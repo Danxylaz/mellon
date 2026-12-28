@@ -466,4 +466,53 @@ describe('hub : une place partagée par plusieurs onglets', () => {
 
     h2.hub.close(); other.close();
   });
+
+  test('un seul lecteur par place : le site s’efface devant l’onglet YouTube, et reprend la main', async () => {
+    const { code } = await createRoom('all');
+    const { hub } = makeHub(code);
+    const site = new FakePeer(hub);
+    const tab = new FakePeer(hub);
+    await site.join('Arwen', 'web');
+    await tab.join('Arwen', 'extension');
+    const key = 'youtube:dQw4w9WgXcQ';
+    site.send({ t: 'source', source: { kind: 'youtube', id: 'dQw4w9WgXcQ' } });
+    await site.waitMsg((m) => m.t === 'room' && m.cause === 'source');
+
+    // L'onglet charge (pas encore de lecteur prêt) : le site garde le sien.
+    tab.send({ t: 'status', status: 'loading', contentId: key });
+    await sleep(50);
+    assert.ok(!site.downs.some((m) => m.t === 'elsewhere' && m.contentId), 'pas encore');
+    // L'onglet lit la vidéo du salon : on prévient le site, jamais l'onglet lui-même.
+    tab.send({ t: 'status', status: 'ready', contentId: key });
+    await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === key);
+    assert.ok(!tab.downs.some((m) => m.t === 'elsewhere'));
+
+    // Une autre vidéo dans l'onglet (pas celle du salon) : le site reprend son lecteur.
+    const from = site.downs.length;
+    tab.send({ t: 'status', status: 'ready', contentId: 'youtube:AAAAAAAAAAA' });
+    await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === null, from);
+    tab.send({ t: 'status', status: 'ready', contentId: key });
+    await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === key, from);
+
+    // « Revenir au lecteur du site » : l'onglet rend la place (comme reprise ailleurs).
+    const fromTab = tab.msgs.length;
+    hub.takeover(site);
+    const err = await tab.waitMsg((m) => m.t === 'error', fromTab);
+    assert.equal(err.t === 'error' && err.code, 'replaced');
+    assert.ok(tab.closed >= 1, 'port de l’onglet fermé');
+    assert.equal(site.closed, 0, 'le site reste connecté');
+    await site.waitDown((m) => m.t === 'elsewhere' && m.contentId === null, site.downs.length - 1);
+
+    // Un onglet de plateforme ne peut pas évincer les autres.
+    const tab2 = new FakePeer(hub);
+    await tab2.join('Arwen', 'extension');
+    tab2.send({ t: 'status', status: 'ready', contentId: key });
+    const tab3 = new FakePeer(hub);
+    await tab3.join('Arwen', 'extension');
+    hub.takeover(tab3);
+    await sleep(50);
+    assert.equal(tab2.closed, 0);
+    hub.close();
+  });
 });
+

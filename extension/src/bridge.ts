@@ -30,6 +30,7 @@ type SiteMsg =
   | { type: 'hub-send'; id: string; data: string }
   | { type: 'hub-close'; id: string }
   | { type: 'hub-probe'; id: string }
+  | { type: 'hub-takeover'; id: string }
   | { type: 'name'; name: string; at: number };
 
 const reply = (m: Record<string, unknown>) => window.postMessage({ source: 'mellon-extension', ...m }, location.origin);
@@ -69,6 +70,9 @@ window.addEventListener('message', (e: MessageEvent<SiteMsg & { source?: string 
       sockets.get(m.id)?.disconnect();
       sockets.delete(m.id);
       return;
+    case 'hub-takeover':
+      try { sockets.get(m.id)?.postMessage({ t: 'takeover' } satisfies WsUp); } catch { /* port fermé */ }
+      return;
     case 'hub-probe':
       // Le site vérifie qu'on est toujours là (voir ExtensionSocket). Seulement si le port vit.
       if (sockets.has(m.id)) reply({ type: 'hub-alive', id: m.id });
@@ -90,6 +94,7 @@ function openSocket(id: string, room: string, clientId: string, rename?: string)
   port.onMessage.addListener((m: WsDown) => {
     if (m.t === 'open') reply({ type: 'hub-open', id });
     else if (m.t === 'msg') reply({ type: 'hub-msg', id, data: m.data });
+    else if (m.t === 'elsewhere') reply({ type: 'hub-elsewhere', id, contentId: m.contentId });
     else reply({ type: 'hub-close', id });
   });
   port.onDisconnect.addListener(() => {

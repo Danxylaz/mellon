@@ -95,5 +95,15 @@ export type CtlUp =
 export type WsUp =
   /** `rename` : pseudo que l'onglet vient de choisir (bouton ✎ du site), qui remplace celui de la place. */
   | { t: 'open'; url: string; room: string; clientId: string; rename?: string }
-  | { t: 'send'; data: string };
-export type WsDown = { t: 'open' } | { t: 'msg'; data: string } | { t: 'close' };
+  | { t: 'send'; data: string }
+  /** Depuis le site : « Revenir au lecteur du site », les onglets de plateforme de la place lâchent la vidéo. */
+  | { t: 'takeover' };
+export type WsDown =
+  | { t: 'open' }
+  | { t: 'msg'; data: string }
+  | { t: 'close' }
+  /**
+   * Vers le site seulement : un autre onglet de la même place (YouTube…) lit la vidéo du
+   * salon (`contentId`), ou plus personne (null). Le site retire alors son propre lecteur.
+   */
+  | { t: 'elsewhere'; contentId: string | null };

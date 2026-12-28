@@ -48,6 +48,23 @@ const ERRORS: Record<number, string> = {
   153: 'YouTube a refusé la configuration du lecteur (en-tête Referer manquant ?).',
 };
 
+/**
+ * Codes for « the embedded player may not play this video »: embedding disabled by the
+ * owner, an age restriction (YouTube wants a signed-in viewer), or YouTube's own refusal.
+ * The room then offers to watch it on youtube.com with the extension.
+ */
+const EMBED_REFUSED = new Set([101, 150, 152]);
+
+/** An error of the YouTube player, with YouTube's code. */
+export class YouTubeError extends Error {
+  constructor(message: string, readonly code: number) {
+    super(message);
+  }
+
+  /** The video exists, but not in an embedded player (see EMBED_REFUSED). */
+  get embedRefused(): boolean { return EMBED_REFUSED.has(this.code); }
+}
+
 let apiPromise: Promise<YTNamespace> | null = null;
 
 function loadApi(): Promise<YTNamespace> {
@@ -86,7 +103,7 @@ export class YouTubePlayer implements Player {
   static async create(
     container: HTMLElement,
     videoId: string,
-    onError: (msg: string) => void,
+    onError: (error: YouTubeError) => void,
     options: { controls?: boolean } = {},
   ): Promise<YouTubePlayer> {
     const controls = options.controls ?? true;
@@ -111,8 +128,8 @@ export class YouTubePlayer implements Player {
           onStateChange: (e: { data: number }) => wrapper?.onState(e.data),
           onPlaybackRateChange: () => wrapper?.cb({ type: 'ratechange' }),
           onError: (e: { data: number }) => {
-            const msg = ERRORS[e.data] ?? `Erreur YouTube (${e.data}).`;
-            if (ready) onError(msg); else reject(new Error(msg));
+            const error = new YouTubeError(ERRORS[e.data] ?? `Erreur YouTube (${e.data}).`, e.data);
+            if (ready) onError(error); else reject(error);
           },
         },
       });
